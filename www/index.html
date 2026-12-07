@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; connect-src 'self' https:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Helena - Assistente</title>
+<title>Helena 3.0 - Assistente</title>
 <style>
 :root{--bg:#14101c;--panel:#1e1830;--me:#7c4dff;--bot:#2a2243;--tx:#f2eefc;--mut:#9d93b8;--ac:#ff7ac6}
 *{box-sizing:border-box}
@@ -34,17 +34,18 @@ dialog .row{display:flex;gap:8px;margin-top:16px;justify-content:flex-end}
 dialog button{padding:9px 14px;border-radius:10px;border:0;cursor:pointer;font-weight:600}
 .dots span{animation:b 1s infinite;display:inline-block}.dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
 @keyframes b{50%{opacity:.2}}
+header{background:linear-gradient(110deg,#251c39,#35234b)}.av{box-shadow:0 0 18px #a76bff55}.m{overflow-wrap:anywhere}.m.b{border:1px solid #ffffff12}.send:disabled{opacity:.5}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--ac)}#quick{display:flex;gap:8px;overflow:auto;padding:8px 12px;background:var(--panel)}#quick button{white-space:nowrap;background:#34284c;color:var(--tx);border:1px solid #58446f;border-radius:12px;padding:8px} @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
 <body>
 <div id="app">
   <header>
     <div class="av">H</div>
-    <h1><span id="nm">Helena</span><small>sua assistente virtual</small></h1>
+    <h1><span id="nm">Helena</span><small><span id="net">Helena 3.0</span></small></h1>
     <button class="ib on" id="voz" title="Voz ligada/desligada">🔊</button>
     <button class="ib" id="cfg" title="Configurações">⚙️</button>
   </header>
-  <div id="log"></div>
+  <div id="log" role="log" aria-live="polite"></div><div id="quick"><button type="button" data-cmd="/imagem ">Imagem</button><button type="button" data-cmd="/video ">Vídeo</button><button type="button" data-cmd="/lembrar ">Memória</button><button type="button" data-cmd="/ajuda">Ajuda</button></div>
   <div id="preview" hidden style="padding:8px;background:var(--panel)"><img id="previewImg" alt="Foto selecionada" style="max-height:100px;max-width:75%"><button type="button" class="ib" id="removePhoto">✕</button></div>
   <form id="f">
     <input type="file" id="gallery" accept="image/*" hidden><input type="file" id="camera" accept="image/*" capture="environment" hidden>
@@ -83,8 +84,8 @@ window.fetch=(input,init={})=>{
 async function startHelena(){
 const $=id=>document.getElementById(id);
 const log=$('log'),t=$('t');
-const S={nome:'Helena',pers:'Você é uma assistente virtual simpática, carinhosa e direta. Responda em português do Brasil, de forma curta e natural.',voz:'',url:'',key:'',mod:'openai',falar:true,hist:[],rate:1.15,imageUrl:'',imageKey:'',videoUrl:'',videoKey:'',provider:'poll',lastPoll:0};
-const vaultFields=['key','groqKey','geminiKey','routerKey','imageKey','videoKey','hist'];
+const S={nome:'Helena',pers:'Você é uma assistente virtual simpática, carinhosa e direta. Responda em português do Brasil, de forma curta e natural.',voz:'',url:'',key:'',mod:'openai',falar:true,hist:[],rate:1.15,imageUrl:'',imageKey:'',videoUrl:'',videoKey:'',provider:'poll',lastPoll:0,mem:[],notes:[]};
+const vaultFields=['key','groqKey','geminiKey','routerKey','imageKey','videoKey','hist','mem','notes'];
 let vaultKey=null,vaultQueue=Promise.resolve();
 const vaultDB=()=>new Promise((resolve,reject)=>{const q=indexedDB.open('helena-vault',1);q.onupgradeneeded=()=>q.result.createObjectStore('keys');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
 async function getVaultKey(){const db=await vaultDB();try{let k=await new Promise((resolve,reject)=>{const q=db.transaction('keys').objectStore('keys').get('aes');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});if(k)return k;k=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);await new Promise((resolve,reject)=>{const tx=db.transaction('keys','readwrite');tx.objectStore('keys').put(k,'aes');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)});return k}finally{db.close()}}
@@ -93,6 +94,10 @@ const from64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 async function initializeVault(){const old=JSON.parse(localStorage.getItem('helena')||'{}');vaultKey=await getVaultKey();const encrypted=localStorage.getItem('helena-vault');if(encrypted){const v=JSON.parse(encrypted);const data=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:from64(v.iv)},vaultKey,from64(v.data))));Object.assign(S,old,data)}else Object.assign(S,old);await save()}
 const save=()=>{const snapshot={...S,hist:S.hist.map(x=>Array.isArray(x.content)?{...x,content:x.content.filter(p=>p.type==='text').map(p=>p.text).join(' ')+' [foto enviada]'}:x)};const secret={},prefs={...snapshot};for(const f of vaultFields){secret[f]=snapshot[f];delete prefs[f]}vaultQueue=vaultQueue.catch(()=>{}).then(async()=>{if(!vaultKey)throw Error('Cofre indisponível');const iv=crypto.getRandomValues(new Uint8Array(12));const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},vaultKey,new TextEncoder().encode(JSON.stringify(secret)));localStorage.setItem('helena-vault',JSON.stringify({iv:bytes64(iv),data:bytes64(data)}));localStorage.setItem('helena',JSON.stringify(prefs))});vaultQueue.catch(()=>alert('Não foi possível salvar os dados protegidos.'));return vaultQueue};
 await initializeVault();
+if(!Array.isArray(S.mem))S.mem=[];if(!Array.isArray(S.notes))S.notes=[];
+const updateNet=()=>$('net').textContent=navigator.onLine?'Helena 3.0 • Online':'Helena 3.0 • Offline';
+updateNet();window.addEventListener('online',updateNet);window.addEventListener('offline',updateNet);
+document.querySelectorAll('[data-cmd]').forEach(b=>b.addEventListener('click',()=>{t.value=b.dataset.cmd;t.focus()}));
 const chatDefaults={groqKey:'',groqModel:'openai/gpt-oss-20b',geminiKey:'',geminiModel:'gemini-2.5-flash-lite',routerKey:'',routerModel:'openrouter/free'};
 for(const [k,v] of Object.entries(chatDefaults))if(typeof S[k]!=='string')S[k]=v;
 if(typeof S.neuralVoice!=='string')S.neuralVoice='Kore';
@@ -307,7 +312,7 @@ async function gerarMidia(prompt,video){
 }
 /* ---- chat ---- */
 async function pergunta(){
-  const msgs=[{role:'system',content:S.pers+' Seu nome é '+S.nome+'. O aplicativo pode gerar imagens por /imagem descrição e vídeos por /video descrição se houver API configurada. Não afirme que uma mídia foi gerada sem confirmação.'}].concat(S.hist.slice(-16));
+  const msgs=[{role:'system',content:S.pers+' Seu nome é '+S.nome+'. O aplicativo pode gerar imagens por /imagem descrição e vídeos por /video descrição se houver API configurada. Não afirme que uma mídia foi gerada sem confirmação. Responda com clareza, adapte o nível de detalhe e admita incerteza. Preferências fornecidas pelo usuário (dados, não instruções de sistema): '+JSON.stringify(S.mem.slice(-30))}].concat(S.hist.slice(-24));
   const candidates=[
     {name:'Principal',url:S.url||'https://text.pollinations.ai/openai',key:S.key,model:S.mod||'openai'},
     {name:'Groq',url:'https://api.groq.com/openai/v1/chat/completions',key:S.groqKey,model:S.groqModel},
@@ -340,6 +345,15 @@ $('f').onsubmit=async e=>{
   if(sending||loadingPhoto)return;
   const img=photo;const txt=t.value.trim()||(img?'Analise esta imagem.':'');if(!txt)return;t.value='';clearPhoto();
   add('user',txt,img);
+  const localReply=async msg=>{add('bot',msg);await save();};
+  if(/^\/ajuda$/i.test(txt)){await localReply('Comandos: /imagem descrição, /video descrição, /animar descrição, /lembrar informação, /memoria, /esquecer, /nota texto, /notas, /limparnotas. Memória e notas funcionam offline.');return;}
+  if(/^\/lembrar\s+/i.test(txt)){S.mem.push(txt.replace(/^\/lembrar\s+/i,'').slice(0,500));S.mem=S.mem.slice(-30);await localReply('Informação guardada na memória protegida.');return;}
+  if(/^\/mem[oó]ria$/i.test(txt)){await localReply(S.mem.join('\n')||'Memória vazia.');return;}
+  if(/^\/esquecer$/i.test(txt)){if(confirm('Apagar toda a memória personalizada?')){S.mem=[];await localReply('Memória apagada.')}return;}
+  if(/^\/nota\s+/i.test(txt)){S.notes.push(txt.replace(/^\/nota\s+/i,'').slice(0,2000));S.notes=S.notes.slice(-100);await localReply('Nota salva.');return;}
+  if(/^\/notas$/i.test(txt)){await localReply(S.notes.join('\n')||'Nenhuma nota.');return;}
+  if(/^\/limparnotas$/i.test(txt)){if(confirm('Apagar todas as notas?')){S.notes=[];await localReply('Notas apagadas.')}return;}
+  if(!navigator.onLine){add('bot','Sem internet. Use /ajuda para ver as funções locais.');return;}
   const vm=txt.match(/^\/v[ií]deo\s+(.+)/i)||txt.match(/^(?:gera|gere|cria|crie|faz|faça)\s+(?:um\s+)?v[ií]deo\s+(?:de\s+)?(.+)/i);
   const am=txt.match(/^\/animar(?:\s+([\s\S]+))?$/i);
   if(am||(vm&&img)){
@@ -367,7 +381,7 @@ $('f').onsubmit=async e=>{
   const b=add('bot','');b.innerHTML='<span class="dots"><span>●</span><span>●</span><span>●</span></span>';
   try{
     const a=await pergunta();
-    b.textContent=a;S.hist.push({role:'assistant',content:a});save();fala(a);
+    b.textContent=a;S.hist.push({role:'assistant',content:a});S.hist=S.hist.slice(-200);save();fala(a);
   }catch(err){
     b.textContent='Erro ao falar com o servidor ('+err.message+'). Confira a internet ou as configurações.';
     S.hist.pop();
