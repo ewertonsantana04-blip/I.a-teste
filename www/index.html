@@ -65,7 +65,7 @@ dialog button{padding:9px 14px;border-radius:10px;border:0;cursor:pointer;font-w
 <label>Chave Groq</label><input id="groqKey" type="password"><label>Modelo Groq</label><input id="groqModel">
 <label>Chave Gemini</label><input id="geminiKey" type="password"><label>Modelo Gemini</label><input id="geminiModel">
 <label>Chave OpenRouter</label><input id="routerKey" type="password"><label>Modelo OpenRouter (somente gratuito)</label><input id="routerModel">
-<label>Velocidade da voz</label><input id="cRate" type="number" min="0.7" max="1.6" step="0.05"><label>Gerador de imagens</label><select id="provider"><option value="poll">Pollinations grátis</option><option value="hf">Hugging Face (créditos limitados)</option><option value="custom">API personalizada</option></select><label>API de imagens (opcional para Hugging Face)</label><input id="cImageUrl" type="url"><label>Chave de imagens</label><input id="cImageKey" type="password"><label>API de vídeo (vazio = Wan 2.2 gratuito, sujeito a cota)</label><input id="cVideoUrl" type="url"><label>Chave de vídeo</label><input id="cVideoKey" type="password"><div class="row"><button id="limpa" style="background:#4a2a3a;color:#fff">Limpar conversa</button><button id="ok" style="background:var(--ac);color:#25102a">Salvar</button></div>
+<label>Voz neural online (Gemini; usa a chave Gemini e sua cota)</label><select id="neuralVoice"><option value="Kore">Kore — feminina</option><option value="Aoede">Aoede — feminina</option><option value="Leda">Leda — feminina</option><option value="">Android (offline)</option></select><label>Velocidade da voz</label><input id="cRate" type="number" min="0.7" max="1.6" step="0.05"><label>Gerador de imagens</label><select id="provider"><option value="poll">Pollinations grátis</option><option value="hf">Hugging Face (créditos limitados)</option><option value="custom">API personalizada</option></select><label>API de imagens (opcional para Hugging Face)</label><input id="cImageUrl" type="url"><label>Chave de imagens</label><input id="cImageKey" type="password"><label>API de vídeo (vazio = seleção automática Hugging Face, sujeita a créditos)</label><input id="cVideoUrl" type="url"><label>Chave de vídeo</label><input id="cVideoKey" type="password"><div class="row"><button id="limpa" style="background:#4a2a3a;color:#fff">Limpar conversa</button><button id="ok" style="background:var(--ac);color:#25102a">Salvar</button></div>
 </dialog>
 
 <script>
@@ -76,6 +76,7 @@ try{Object.assign(S,JSON.parse(localStorage.getItem('helena')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('helena',JSON.stringify({...S,hist:S.hist.map(x=>Array.isArray(x.content)?{...x,content:x.content.filter(p=>p.type==='text').map(p=>p.text).join(' ')+' [foto enviada]'}:x)}))}catch(e){}};
 const chatDefaults={groqKey:'',groqModel:'openai/gpt-oss-20b',geminiKey:'',geminiModel:'gemini-2.5-flash-lite',routerKey:'',routerModel:'openrouter/free'};
 for(const [k,v] of Object.entries(chatDefaults))if(typeof S[k]!=='string')S[k]=v;
+if(typeof S.neuralVoice!=='string')S.neuralVoice='Kore';
 const cooldown=new Map();
 let photo='', loadingPhoto=false, sending=false;
 function clearPhoto(){photo='';$('preview').hidden=true;$('previewImg').removeAttribute('src');$('gallery').value='';$('camera').value=''}
@@ -125,7 +126,7 @@ function fala(txt){
   let v=vozes.find(x=>x.name===S.voz)||vozes.find(x=>/(female|feminina|maria|francisca|luciana|vit[oó]ria|google portugu)/i.test(x.name))||vozes[0];
   if(v)u.voice=v;u.pitch=1.03;u.rate=S.rate;speechSynthesis.speak(u);
 }
-$('voz').onclick=()=>{S.falar=!S.falar;$('voz').classList.toggle('on',S.falar);$('voz').textContent=S.falar?'🔊':'🔇';if(!S.falar){window.speechSynthesis?.cancel();window.Capacitor?.Plugins?.TextToSpeech?.stop().catch(()=>{})};save()};
+$('voz').onclick=()=>{S.falar=!S.falar;$('voz').classList.toggle('on',S.falar);$('voz').textContent=S.falar?'🔊':'🔇';if(!S.falar){stopNeural();window.speechSynthesis?.cancel();window.Capacitor?.Plugins?.TextToSpeech?.stop().catch(()=>{})};save()};
 
 
 /* ---- microfone nativo ---- */
@@ -158,8 +159,24 @@ $('mic').onclick = async () => {
 
 /* ---- voz nativa ---- */
 const falaWeb=fala;
+let neuralAudio=null, speechSeq=0;
+function stopNeural(){speechSeq++;if(neuralAudio){neuralAudio.pause();neuralAudio=null;}}
+function pcmWav(b64){
+ const raw=atob(b64), b=new ArrayBuffer(44+raw.length),d=new DataView(b);
+ const str=(o,v)=>{for(let i=0;i<v.length;i++)d.setUint8(o+i,v.charCodeAt(i))};
+ str(0,'RIFF');d.setUint32(4,36+raw.length,true);str(8,'WAVE');str(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,24000,true);d.setUint32(28,48000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);str(36,'data');d.setUint32(40,raw.length,true);for(let i=0;i<raw.length;i++)d.setUint8(44+i,raw.charCodeAt(i));return new Blob([b],{type:'audio/wav'});
+}
+async function neuralSpeak(txt,seq){
+ const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':S.geminiKey},signal:AbortSignal.timeout(30000),body:JSON.stringify({contents:[{parts:[{text:'Leia em português brasileiro, com voz natural, calorosa e conversacional: '+txt}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:S.neuralVoice}}}}})});
+ if(!r.ok)throw Error('voz HTTP '+r.status);
+ const j=await r.json(),p=j.candidates?.[0]?.content?.parts?.find(x=>x.inlineData?.data)?.inlineData;if(!p)throw Error('áudio indisponível');
+ if(seq!==speechSeq||!S.falar)return;
+ const u=URL.createObjectURL(pcmWav(p.data)),a=new Audio(u);neuralAudio=a;a.playbackRate=S.rate;a.onended=a.onerror=()=>{URL.revokeObjectURL(u);if(neuralAudio===a)neuralAudio=null;};try{await a.play()}catch(e){URL.revokeObjectURL(u);throw e;}
+}
 fala = async function(txt) {
   if (!S.falar) return;
+  stopNeural();const seq=speechSeq;
+  if(S.neuralVoice&&S.geminiKey){try{await neuralSpeak(txt,seq);return}catch(e){if(seq!==speechSeq||!S.falar)return;hint('Voz neural indisponível; usando Android.')}}
   try {
     await window.Capacitor.Plugins.TextToSpeech.speak({
       text: txt,
@@ -174,7 +191,7 @@ fala = async function(txt) {
   }
 };
 
-$('testVoice').onclick=()=>{S.voz=$('cVoz').value;S.rate=Number($('cRate').value)||1.15;fala('Olá, eu sou a Helena. Como posso ajudar você?')};
+$('testVoice').onclick=()=>{S.neuralVoice=$('neuralVoice').value;S.voz=$('cVoz').value;S.rate=Number($('cRate').value)||1.15;fala('Olá, eu sou a Helena. Como posso ajudar você?')};
 /* ---- imagem ---- */
 let mediaBusy=false;
 async function hfMedia(prompt,video){
@@ -228,7 +245,28 @@ async function animarFoto(img,prompt){
  return u;
 }
 async function gerarMidia(prompt,video){
- if(video&&!S.videoUrl)return wanVideo(prompt);
+ if(video&&!S.videoUrl){
+ const key=S.videoKey||S.imageKey;
+ if(!key.startsWith('hf_'))throw Error('Configure a chave Hugging Face para vídeo.');
+ const errors=[];
+ for(const model of ['Wan-AI/Wan2.2-TI2V-5B','Lightricks/LTX-Video-0.9.8-13B-distilled']){
+  try{
+   const meta=await fetch('https://huggingface.co/api/models/'+model+'?expand=inferenceProviderMapping',{signal:AbortSignal.timeout(15000)});
+   if(!meta.ok)throw Error('modelo indisponível');
+   const j=await meta.json(),m=j.inferenceProviderMapping;
+   const entries=Array.isArray(m)?m:Object.entries(m||{}).map(([provider,v])=>({provider,...v}));
+   const p=entries.find(x=>x.provider==='fal-ai'&&x.status==='live'&&x.task==='text-to-video');
+   if(!p||!p.providerId)throw Error('sem provedor ativo');
+   if(!confirm('Gerar vídeo com '+model+'? Pode consumir créditos Hugging Face.'))throw Error('Cancelado');
+   const r=await fetch('https://router.huggingface.co/fal-ai/'+p.providerId,{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({prompt}),signal:AbortSignal.timeout(180000)});
+   if(!r.ok){if([401,402,403,429].includes(r.status))throw Error('Cota ou autorização HTTP '+r.status);throw Error('HTTP '+r.status);}
+   const ct=r.headers.get('content-type')||'';if(ct.startsWith('video/'))return URL.createObjectURL(await r.blob());
+   const out=await r.json(),u=out.video?.url||out.video_url||out.url;if(typeof u==='string'&&u.startsWith('https://'))return u;
+   throw Error('Resposta sem vídeo pronto; confira o provedor.');
+  }catch(e){if(/Cancelado|Cota ou autorização|tempo|timeout|aborted/i.test(e.message))throw e;errors.push(model+': '+e.message);}
+ }
+ throw Error(errors.join('; '));
+}
  const url=video?S.videoUrl:S.imageUrl, key=video?S.videoKey:S.imageKey;
  if(!url) throw new Error('Configure a API de '+(video?'vídeo':'imagem')+' na engrenagem.');
  const h={'Content-Type':'application/json'};if(key)h.Authorization='Bearer '+key;
@@ -310,8 +348,8 @@ $('f').onsubmit=async e=>{
 t.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('f').requestSubmit()}});
 
 /* ---- config ---- */
-$('cfg').onclick=()=>{for(const k of Object.keys(chatDefaults))$(k).value=S[k];$('provider').value=S.provider;$('cRate').value=S.rate;$('cImageUrl').value=S.imageUrl;$('cImageKey').value=S.imageKey;$('cVideoUrl').value=S.videoUrl;$('cVideoKey').value=S.videoKey;$('cNome').value=S.nome;$('cPers').value=S.pers;$('cUrl').value=S.url;$('cKey').value=S.key;$('cMod').value=S.mod;try{carregaVozes()}catch(e){};$('dlg').showModal()};
-$('ok').onclick=()=>{for(const [k,v] of Object.entries(chatDefaults))S[k]=$(k).value.trim()||v;cooldown.clear();S.provider=$('provider').value;S.rate=Math.min(1.6,Math.max(.7,Number($('cRate').value)||1.15));S.imageUrl=$('cImageUrl').value.trim();S.imageKey=$('cImageKey').value.trim();S.videoUrl=$('cVideoUrl').value.trim();S.videoKey=$('cVideoKey').value.trim();S.nome=$('cNome').value||'Helena';S.pers=$('cPers').value;S.voz=$('cVoz').value;S.url=$('cUrl').value.trim();S.key=$('cKey').value.trim();S.mod=$('cMod').value.trim()||'openai';$('nm').textContent=S.nome;$('dlg').close();save()};
+$('cfg').onclick=()=>{$('neuralVoice').value=S.neuralVoice;for(const k of Object.keys(chatDefaults))$(k).value=S[k];$('provider').value=S.provider;$('cRate').value=S.rate;$('cImageUrl').value=S.imageUrl;$('cImageKey').value=S.imageKey;$('cVideoUrl').value=S.videoUrl;$('cVideoKey').value=S.videoKey;$('cNome').value=S.nome;$('cPers').value=S.pers;$('cUrl').value=S.url;$('cKey').value=S.key;$('cMod').value=S.mod;try{carregaVozes()}catch(e){};$('dlg').showModal()};
+$('ok').onclick=()=>{S.neuralVoice=$('neuralVoice').value;for(const [k,v] of Object.entries(chatDefaults))S[k]=$(k).value.trim()||v;cooldown.clear();S.provider=$('provider').value;S.rate=Math.min(1.6,Math.max(.7,Number($('cRate').value)||1.15));S.imageUrl=$('cImageUrl').value.trim();S.imageKey=$('cImageKey').value.trim();S.videoUrl=$('cVideoUrl').value.trim();S.videoKey=$('cVideoKey').value.trim();S.nome=$('cNome').value||'Helena';S.pers=$('cPers').value;S.voz=$('cVoz').value;S.url=$('cUrl').value.trim();S.key=$('cKey').value.trim();S.mod=$('cMod').value.trim()||'openai';$('nm').textContent=S.nome;$('dlg').close();save()};
 $('limpa').onclick=()=>{S.hist=[];log.innerHTML='';save();hint('Conversa limpa.');$('dlg').close()};
 
 $('nm').textContent=S.nome;$('voz').textContent=S.falar?'🔊':'🔇';$('voz').classList.toggle('on',S.falar);
