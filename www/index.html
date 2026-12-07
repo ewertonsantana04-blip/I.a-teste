@@ -23,7 +23,7 @@ header small{display:block;color:var(--mut);font-weight:400;font-size:12px}
 .m a{color:var(--ac)}
 .hint{color:var(--mut);font-size:12.5px;text-align:center;padding:4px 10px}
 form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid #342b52}
-textarea{flex:1;resize:none;max-height:120px;background:#120e1d;color:var(--tx);border:1px solid #3a2f5e;border-radius:14px;padding:10px 12px;font:inherit}
+textarea{min-width:0;flex:1;resize:none;max-height:120px;background:#120e1d;color:var(--tx);border:1px solid #3a2f5e;border-radius:14px;padding:10px 12px;font:inherit}
 .send{background:var(--ac);color:#25102a;border:0;border-radius:14px;font-weight:700;padding:0 16px;cursor:pointer}
 dialog{background:var(--panel);color:var(--tx);border:1px solid #3a2f5e;border-radius:16px;max-width:92vw;width:440px;max-height:85dvh;overflow:auto}
 dialog label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
@@ -43,7 +43,10 @@ dialog button{padding:9px 14px;border-radius:10px;border:0;cursor:pointer;font-w
     <button class="ib" id="cfg" title="Configurações">⚙️</button>
   </header>
   <div id="log"></div>
+  <div id="preview" hidden style="padding:8px;background:var(--panel)"><img id="previewImg" alt="Foto selecionada" style="max-height:100px;max-width:75%"><button type="button" class="ib" id="removePhoto">✕</button></div>
   <form id="f">
+    <input type="file" id="gallery" accept="image/*" hidden><input type="file" id="camera" accept="image/*" capture="environment" hidden>
+    <button type="button" class="ib" id="attach" title="Galeria">📎</button><button type="button" class="ib" id="takePhoto" title="Câmera">📷</button>
     <button type="button" class="ib" id="mic" title="Falar">🎤</button>
     <textarea id="t" rows="1" placeholder="Fale com a Helena... (ou /imagem uma paisagem de pôr do sol)"></textarea>
     <button class="send">Enviar</button>
@@ -66,7 +69,25 @@ const $=id=>document.getElementById(id);
 const log=$('log'),t=$('t');
 const S={nome:'Helena',pers:'Você é uma assistente virtual simpática, carinhosa e direta. Responda em português do Brasil, de forma curta e natural.',voz:'',url:'',key:'',mod:'openai',falar:true,hist:[],rate:1.15,imageUrl:'',imageKey:'',videoUrl:'',videoKey:''};
 try{Object.assign(S,JSON.parse(localStorage.getItem('helena')||'{}'))}catch(e){}
-const save=()=>{try{localStorage.setItem('helena',JSON.stringify(S))}catch(e){}};
+const save=()=>{try{localStorage.setItem('helena',JSON.stringify({...S,hist:S.hist.map(x=>Array.isArray(x.content)?{...x,content:x.content.filter(p=>p.type==='text').map(p=>p.text).join(' ')+' [foto enviada]'}:x)}))}catch(e){}};
+let photo='', loadingPhoto=false, sending=false;
+function clearPhoto(){photo='';$('preview').hidden=true;$('previewImg').removeAttribute('src');$('gallery').value='';$('camera').value=''}
+$('attach').onclick=()=>$('gallery').click();
+$('takePhoto').onclick=()=>$('camera').click();
+$('removePhoto').onclick=clearPhoto;
+async function selectPhoto(e){
+ const file=e.target.files?.[0];if(!file)return;
+ loadingPhoto=true;
+ const u=URL.createObjectURL(file);
+ try{
+  const im=new Image();im.src=u;await im.decode();
+  const scale=Math.min(1,1280/Math.max(im.width,im.height));
+  const c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*scale));c.height=Math.max(1,Math.round(im.height*scale));
+  const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);
+  photo=c.toDataURL('image/jpeg',0.82);$('previewImg').src=photo;$('preview').hidden=false;
+ }catch(err){hint('Não foi possível abrir a foto. Tente JPG ou PNG.')}finally{URL.revokeObjectURL(u);loadingPhoto=false;e.target.value=''}
+}
+$('gallery').onchange=selectPhoto;$('camera').onchange=selectPhoto;
 
 function add(role,text,img){
   const d=document.createElement('div');d.className='m '+(role==='user'?'u':'b');
@@ -164,18 +185,18 @@ async function pergunta(){
   const url=S.url||'https://text.pollinations.ai/openai';
   const h={'Content-Type':'application/json'};if(S.key)h.Authorization='Bearer '+S.key;
   const r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify({model:S.mod||'openai',messages:msgs})});
-  if(!r.ok)throw new Error('HTTP '+r.status);
-  const j=await r.json();return j.choices[0].message.content.trim();
+  const j=await r.json();if(!r.ok)throw new Error(j.error?.message||('HTTP '+r.status));return j.choices[0].message.content.trim();
 }
 
 $('f').onsubmit=async e=>{
   e.preventDefault();
-  const txt=t.value.trim();if(!txt)return;t.value='';
-  add('user',txt);
+  if(sending||loadingPhoto)return;
+  const img=photo;const txt=t.value.trim()||(img?'Analise esta imagem.':'');if(!txt)return;t.value='';clearPhoto();
+  add('user',txt,img);
   const vm=txt.match(/^\/video\s+(.+)/i);
-  if(vm){const b=add('bot','Gerando vídeo...');try{const u=await gerarMidia(vm[1],true);b.textContent='Seu vídeo:';const v=document.createElement('video');v.src=u;v.controls=true;v.style.maxWidth='100%';b.appendChild(v);}catch(e){b.textContent=e.message;}return;}
+  if(vm&&!img){const b=add('bot','Gerando vídeo...');try{const u=await gerarMidia(vm[1],true);b.textContent='Seu vídeo:';const v=document.createElement('video');v.src=u;v.controls=true;v.style.maxWidth='100%';b.appendChild(v);}catch(e){b.textContent=e.message;}return;}
   const m=txt.match(/^\/(imagem|img)\s+(.+)/i)||txt.match(/^(?:gera|gere|cria|crie|faz|faça|desenha|desenhe)\s+(?:uma?\s+)?imagem\s+(?:de|da|do)?\s*(.+)/i);
-  if(m){
+  if(m&&!img){
     const p=m[m.length-1];
     const b=add('bot','Gerando sua imagem...');
     let u;try{u=S.imageUrl?await gerarMidia(p,false):urlImagem(p)}catch(e){b.textContent=e.message;return;}const im=new Image();
@@ -183,7 +204,8 @@ $('f').onsubmit=async e=>{
     im.onerror=()=>{b.textContent='Não consegui gerar a imagem agora. Tente de novo ou mude a descrição.'};
     im.src=u;return;
   }
-  S.hist.push({role:'user',content:txt});
+  sending=true;
+  S.hist.push({role:'user',content:img?[{type:'text',text:txt},{type:'image_url',image_url:{url:img}}]:txt});
   const b=add('bot','');b.innerHTML='<span class="dots"><span>●</span><span>●</span><span>●</span></span>';
   try{
     const a=await pergunta();
@@ -191,7 +213,7 @@ $('f').onsubmit=async e=>{
   }catch(err){
     b.textContent='Erro ao falar com o servidor ('+err.message+'). Confira a internet ou as configurações.';
     S.hist.pop();
-  }
+  }finally{sending=false}
   log.scrollTop=log.scrollHeight;
 };
 t.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('f').requestSubmit()}});
@@ -202,8 +224,8 @@ $('ok').onclick=()=>{S.rate=Math.min(1.6,Math.max(.7,Number($('cRate').value)||1
 $('limpa').onclick=()=>{S.hist=[];log.innerHTML='';save();hint('Conversa limpa.');$('dlg').close()};
 
 $('nm').textContent=S.nome;$('voz').textContent=S.falar?'🔊':'🔇';$('voz').classList.toggle('on',S.falar);
-hint('Oi! Eu sou a '+S.nome+'. Converse comigo por texto ou voz. Para imagens: /imagem descrição. Para vídeos: /video descrição (API configurada).');
-S.hist.filter(x=>x.role!=='system').slice(-10).forEach(x=>add(x.role==='user'?'user':'bot',x.content));
+hint('Oi! Eu sou a '+S.nome+'. Converse comigo por texto ou voz. Use 📎 ou 📷 para enviar fotos a um modelo compatível com visão. Para imagens: /imagem descrição. Para vídeos: /video descrição (API configurada).');
+S.hist.filter(x=>x.role!=='system').slice(-10).forEach(x=>add(x.role==='user'?'user':'bot',Array.isArray(x.content)?x.content.filter(p=>p.type==='text').map(p=>p.text).join(' '):x.content));
 </script>
 </body>
 </html>
