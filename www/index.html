@@ -57,17 +57,17 @@ dialog button{padding:9px 14px;border-radius:10px;border:0;cursor:pointer;font-w
   <h3 style="margin:0">Configurações</h3>
   <label>Nome da assistente</label><input id="cNome">
   <label>Personalidade (instruções)</label><input id="cPers">
-  <label>Voz</label><select id="cVoz"></select>
+  <label>Voz</label><select id="cVoz"><option value="">Automática (Android)</option></select><button type="button" id="testVoice">Testar voz</button>
   <label>Servidor de chat (opcional, formato OpenAI)</label><input id="cUrl" placeholder="vazio = usa o gratuito padrão">
   <label>Chave de API (opcional)</label><input id="cKey" type="password">
   <label>Modelo (opcional)</label><input id="cMod" placeholder="openai">
-  <label>Velocidade da voz</label><input id="cRate" type="number" min="0.7" max="1.6" step="0.05"><label>API de imagens (endpoint compatível com OpenAI)</label><input id="cImageUrl" type="url"><label>Chave de imagens</label><input id="cImageKey" type="password"><label>API de vídeo (POST que retorna URL do vídeo)</label><input id="cVideoUrl" type="url"><label>Chave de vídeo</label><input id="cVideoKey" type="password"><div class="row"><button id="limpa" style="background:#4a2a3a;color:#fff">Limpar conversa</button><button id="ok" style="background:var(--ac);color:#25102a">Salvar</button></div>
+  <label>Velocidade da voz</label><input id="cRate" type="number" min="0.7" max="1.6" step="0.05"><label>Gerador de imagens</label><select id="provider"><option value="poll">Pollinations grátis</option><option value="hf">Hugging Face (créditos limitados)</option><option value="custom">API personalizada</option></select><label>API de imagens (opcional para Hugging Face)</label><input id="cImageUrl" type="url"><label>Chave de imagens</label><input id="cImageKey" type="password"><label>API de vídeo (POST que retorna URL do vídeo)</label><input id="cVideoUrl" type="url"><label>Chave de vídeo</label><input id="cVideoKey" type="password"><div class="row"><button id="limpa" style="background:#4a2a3a;color:#fff">Limpar conversa</button><button id="ok" style="background:var(--ac);color:#25102a">Salvar</button></div>
 </dialog>
 
 <script>
 const $=id=>document.getElementById(id);
 const log=$('log'),t=$('t');
-const S={nome:'Helena',pers:'Você é uma assistente virtual simpática, carinhosa e direta. Responda em português do Brasil, de forma curta e natural.',voz:'',url:'',key:'',mod:'openai',falar:true,hist:[],rate:1.15,imageUrl:'',imageKey:'',videoUrl:'',videoKey:''};
+const S={nome:'Helena',pers:'Você é uma assistente virtual simpática, carinhosa e direta. Responda em português do Brasil, de forma curta e natural.',voz:'',url:'',key:'',mod:'openai',falar:true,hist:[],rate:1.15,imageUrl:'',imageKey:'',videoUrl:'',videoKey:'',provider:'poll',lastPoll:0};
 try{Object.assign(S,JSON.parse(localStorage.getItem('helena')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('helena',JSON.stringify({...S,hist:S.hist.map(x=>Array.isArray(x.content)?{...x,content:x.content.filter(p=>p.type==='text').map(p=>p.text).join(' ')+' [foto enviada]'}:x)}))}catch(e){}};
 let photo='', loadingPhoto=false, sending=false;
@@ -100,9 +100,12 @@ function hint(x){const h=document.createElement('div');h.className='hint';h.text
 
 /* ---- voz ---- */
 let vozes=[];
-function carregaVozes(){
+async function carregaVozes(){
+ const sel=$('cVoz');sel.innerHTML='<option value="">Automática (Android)</option>';
+ try{const r=await window.Capacitor.Plugins.TextToSpeech.getSupportedVoices();r.voices.forEach((v,i)=>{if(/pt/i.test(v.lang)){const o=document.createElement('option');o.value='native:'+i;o.textContent=v.name+' ('+v.lang+')';sel.appendChild(o)}});sel.value=S.voz||'';if(sel.options.length>1)return;}catch(e){}
+ if(!window.speechSynthesis)return;
   vozes=speechSynthesis.getVoices().filter(v=>/pt/i.test(v.lang));
-  const sel=$('cVoz');sel.innerHTML='<option value="">Automática (feminina)</option>';
+  sel.innerHTML='<option value="">Automática (Android)</option>';
   vozes.forEach(v=>{const o=document.createElement('option');o.value=v.name;o.textContent=v.name+' ('+v.lang+')';sel.appendChild(o)});
   sel.value=S.voz;
 }
@@ -156,14 +159,28 @@ fala = async function(txt) {
       lang: 'pt-BR',
       rate: S.rate,
       pitch: 1.03,
-      volume: 1.0
+      volume: 1.0,
+      ...(S.voz.startsWith('native:')?{voice:Number(S.voz.slice(7))}:{})
     });
   } catch(e) {
     falaWeb(txt);
   }
 };
 
+$('testVoice').onclick=()=>{S.voz=$('cVoz').value;S.rate=Number($('cRate').value)||1.15;fala('Olá, eu sou a Helena. Como posso ajudar você?')};
 /* ---- imagem ---- */
+let mediaBusy=false;
+async function hfMedia(prompt,video){
+ const key=video?(S.videoKey||S.imageKey):S.imageKey;
+ if(!key.startsWith('hf_'))throw Error('Configure sua chave Hugging Face.');
+ const url=video?S.videoUrl:(S.imageUrl||'https://router.huggingface.co/hf-inference/models/stabilityai/stable-diffusion-xl-base-1.0');
+ if(!url)throw Error('Configure um endpoint Hugging Face de vídeo disponível na sua conta.');
+ if(!url.startsWith('https://router.huggingface.co/'))throw Error('Use um endpoint oficial do router Hugging Face.');
+ const r=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({inputs:prompt})});
+ if(!r.ok)throw Error('Hugging Face HTTP '+r.status+' — confira créditos e disponibilidade do modelo.');
+ const blob=await r.blob();if(!blob.type.startsWith(video?'video/':'image/'))throw Error('O endpoint não retornou mídia diretamente.');return URL.createObjectURL(blob);
+}
+
 function urlImagem(prompt){
   const seed=Math.floor(Math.random()*1e9);
   return 'https://image.pollinations.ai/prompt/'+encodeURIComponent(prompt)+'?width=768&height=1024&nologo=true&seed='+seed;
@@ -181,7 +198,7 @@ async function gerarMidia(prompt,video){
 }
 /* ---- chat ---- */
 async function pergunta(){
-  const msgs=[{role:'system',content:S.pers+' Seu nome é '+S.nome+'.'}].concat(S.hist.slice(-16));
+  const msgs=[{role:'system',content:S.pers+' Seu nome é '+S.nome+'. O aplicativo pode gerar imagens por /imagem descrição e vídeos por /video descrição se houver API configurada. Não afirme que uma mídia foi gerada sem confirmação.'}].concat(S.hist.slice(-16));
   const url=S.url||'https://text.pollinations.ai/openai';
   const h={'Content-Type':'application/json'};if(S.key)h.Authorization='Bearer '+S.key;
   const r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify({model:S.mod||'openai',messages:msgs})});
@@ -193,15 +210,17 @@ $('f').onsubmit=async e=>{
   if(sending||loadingPhoto)return;
   const img=photo;const txt=t.value.trim()||(img?'Analise esta imagem.':'');if(!txt)return;t.value='';clearPhoto();
   add('user',txt,img);
-  const vm=txt.match(/^\/video\s+(.+)/i);
-  if(vm&&!img){const b=add('bot','Gerando vídeo...');try{const u=await gerarMidia(vm[1],true);b.textContent='Seu vídeo:';const v=document.createElement('video');v.src=u;v.controls=true;v.style.maxWidth='100%';b.appendChild(v);}catch(e){b.textContent=e.message;}return;}
-  const m=txt.match(/^\/(imagem|img)\s+(.+)/i)||txt.match(/^(?:gera|gere|cria|crie|faz|faça|desenha|desenhe)\s+(?:uma?\s+)?imagem\s+(?:de|da|do)?\s*(.+)/i);
+  const vm=txt.match(/^\/v[ií]deo\s+(.+)/i)||txt.match(/^(?:gera|gere|cria|crie|faz|faça)\s+(?:um\s+)?v[ií]deo\s+(?:de\s+)?(.+)/i);
+  if(vm&&!img){if(mediaBusy){hint('Aguarde a geração atual.');return;}mediaBusy=true;const b=add('bot','Gerando vídeo...');try{const u= S.videoUrl.startsWith('https://router.huggingface.co/')?await hfMedia(vm[1],true):await gerarMidia(vm[1],true);b.textContent='Seu vídeo:';const v=document.createElement('video');v.src=u;v.controls=true;v.style.maxWidth='100%';b.appendChild(v);}catch(e){b.textContent=e.message;}finally{mediaBusy=false}return;}
+  const m=txt.match(/^\/(imagem|img)\s+(.+)/i)||txt.match(/^(?:gera|gere|cria|crie|faz|faça|desenha|desenhe)\s+(?:uma?\s+)?(?:imagem|foto)\s+(?:(?:de|da|do)\s+)?(.+)/i);
   if(m&&!img){
-    const p=m[m.length-1];
+    if(mediaBusy){hint('Aguarde a geração atual.');return;}
+    if(S.provider==='poll'&&Date.now()-S.lastPoll<45000){const b=add('bot','');const tick=()=>{const n=Math.max(0,Math.ceil((45000-Date.now()+S.lastPoll)/1000));b.textContent=n?'Aguarde '+n+' segundos para gerar outra imagem.':'Já pode pedir outra imagem.';if(n)setTimeout(tick,1000)};tick();return;}
+    mediaBusy=true;const p=m[m.length-1];
     const b=add('bot','Gerando sua imagem...');
-    let u;try{u=S.imageUrl?await gerarMidia(p,false):urlImagem(p)}catch(e){b.textContent=e.message;return;}const im=new Image();
-    im.onload=()=>{b.remove();add('bot','Aqui está!',u);fala('Aqui está a sua imagem!')};
-    im.onerror=()=>{b.textContent='Não consegui gerar a imagem agora. Tente de novo ou mude a descrição.'};
+    let u;try{if(S.provider==='hf')u=await hfMedia(p,false);else if(S.provider==='custom')u=await gerarMidia(p,false);else{S.lastPoll=Date.now();save();u=urlImagem(p)}}catch(e){mediaBusy=false;b.textContent=e.message;return;}const im=new Image();
+    im.onload=()=>{mediaBusy=false;b.remove();add('bot','Aqui está!',u);fala('Aqui está a sua imagem!')};
+    im.onerror=()=>{mediaBusy=false;b.textContent='Não consegui gerar a imagem agora. Tente de novo ou mude a descrição.'};
     im.src=u;return;
   }
   sending=true;
@@ -219,8 +238,8 @@ $('f').onsubmit=async e=>{
 t.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('f').requestSubmit()}});
 
 /* ---- config ---- */
-$('cfg').onclick=()=>{$('cRate').value=S.rate;$('cImageUrl').value=S.imageUrl;$('cImageKey').value=S.imageKey;$('cVideoUrl').value=S.videoUrl;$('cVideoKey').value=S.videoKey;$('cNome').value=S.nome;$('cPers').value=S.pers;$('cUrl').value=S.url;$('cKey').value=S.key;$('cMod').value=S.mod;try{carregaVozes()}catch(e){};$('dlg').showModal()};
-$('ok').onclick=()=>{S.rate=Math.min(1.6,Math.max(.7,Number($('cRate').value)||1.15));S.imageUrl=$('cImageUrl').value.trim();S.imageKey=$('cImageKey').value.trim();S.videoUrl=$('cVideoUrl').value.trim();S.videoKey=$('cVideoKey').value.trim();S.nome=$('cNome').value||'Helena';S.pers=$('cPers').value;S.voz=$('cVoz').value;S.url=$('cUrl').value.trim();S.key=$('cKey').value.trim();S.mod=$('cMod').value.trim()||'openai';$('nm').textContent=S.nome;$('dlg').close();save()};
+$('cfg').onclick=()=>{$('provider').value=S.provider;$('cRate').value=S.rate;$('cImageUrl').value=S.imageUrl;$('cImageKey').value=S.imageKey;$('cVideoUrl').value=S.videoUrl;$('cVideoKey').value=S.videoKey;$('cNome').value=S.nome;$('cPers').value=S.pers;$('cUrl').value=S.url;$('cKey').value=S.key;$('cMod').value=S.mod;try{carregaVozes()}catch(e){};$('dlg').showModal()};
+$('ok').onclick=()=>{S.provider=$('provider').value;S.rate=Math.min(1.6,Math.max(.7,Number($('cRate').value)||1.15));S.imageUrl=$('cImageUrl').value.trim();S.imageKey=$('cImageKey').value.trim();S.videoUrl=$('cVideoUrl').value.trim();S.videoKey=$('cVideoKey').value.trim();S.nome=$('cNome').value||'Helena';S.pers=$('cPers').value;S.voz=$('cVoz').value;S.url=$('cUrl').value.trim();S.key=$('cKey').value.trim();S.mod=$('cMod').value.trim()||'openai';$('nm').textContent=S.nome;$('dlg').close();save()};
 $('limpa').onclick=()=>{S.hist=[];log.innerHTML='';save();hint('Conversa limpa.');$('dlg').close()};
 
 $('nm').textContent=S.nome;$('voz').textContent=S.falar?'🔊':'🔇';$('voz').classList.toggle('on',S.falar);
