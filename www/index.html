@@ -95,7 +95,7 @@ async function initializeVault(){const old=JSON.parse(localStorage.getItem('hele
 const save=()=>{const snapshot={...S,hist:S.hist.map(x=>Array.isArray(x.content)?{...x,content:x.content.filter(p=>p.type==='text').map(p=>p.text).join(' ')+' [foto enviada]'}:x)};const secret={},prefs={...snapshot};for(const f of vaultFields){secret[f]=snapshot[f];delete prefs[f]}vaultQueue=vaultQueue.catch(()=>{}).then(async()=>{if(!vaultKey)throw Error('Cofre indisponível');const iv=crypto.getRandomValues(new Uint8Array(12));const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},vaultKey,new TextEncoder().encode(JSON.stringify(secret)));localStorage.setItem('helena-vault',JSON.stringify({iv:bytes64(iv),data:bytes64(data)}));localStorage.setItem('helena',JSON.stringify(prefs))});vaultQueue.catch(()=>alert('Não foi possível salvar os dados protegidos.'));return vaultQueue};
 await initializeVault();
 if(!Array.isArray(S.mem))S.mem=[];if(!Array.isArray(S.notes))S.notes=[];
-const updateNet=()=>$('net').textContent=navigator.onLine?'Helena 3.3 • Online':'Helena 3.3 • Offline';
+const updateNet=()=>$('net').textContent=navigator.onLine?'Helena 3.4 • Online':'Helena 3.4 • Offline';
 updateNet();window.addEventListener('online',updateNet);window.addEventListener('offline',updateNet);
 document.querySelectorAll('[data-cmd]').forEach(b=>b.addEventListener('click',()=>{t.value=b.dataset.cmd;t.focus()}));
 const chatDefaults={groqKey:'',groqModel:'openai/gpt-oss-20b',geminiKey:'',geminiModel:'gemini-2.5-flash-lite',routerKey:'',routerModel:'openrouter/free'};
@@ -380,6 +380,13 @@ $('f').onsubmit=async e=>{
   if(/^\/nota\s+/i.test(txt)){S.notes.push(txt.replace(/^\/nota\s+/i,'').slice(0,2000));S.notes=S.notes.slice(-100);await localReply('Nota salva.');return;}
   if(/^\/notas$/i.test(txt)){await localReply(S.notes.join('\n')||'Nenhuma nota.');return;}
   if(/^\/limparnotas$/i.test(txt)){if(confirm('Apagar todas as notas?')){S.notes=[];await localReply('Notas apagadas.')}return;}
+  const simple=txt.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[?!.,]/g,'').trim().replace(/^helena\s+/,'');
+  if(!img&&/^(que dia e hoje|qual (e )?a data de hoje|qual (e )?a data atual|que dia e amanha|qual (e )?o dia de hoje|que horas sao|qual (e )?a hora atual|que horas sao agora|qual (e )?o dia da semana)$/.test(simple)){
+    const d=new Date(),tomorrow=simple.includes('amanha'),clock=/hora/.test(simple);
+    if(tomorrow)d.setDate(d.getDate()+1);
+    const msg=clock?'Agora são '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'.':(tomorrow?'Amanhã é ':'Hoje é ')+d.toLocaleDateString('pt-BR',{dateStyle:'full'})+'.';
+    await localReply(msg);fala(msg);return;
+  }
   if(!navigator.onLine){add('bot','Sem internet. Use /ajuda para ver as funções locais.');return;}
   const vm=txt.match(/^\/v[ií]deo\s+(.+)/i)||txt.match(/^(?:gera|gere|cria|crie|faz|faça)\s+(?:um\s+)?v[ií]deo\s+(?:de\s+)?(.+)/i);
   const am=txt.match(/^\/animar(?:\s+([\s\S]+))?$/i);
