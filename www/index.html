@@ -25,7 +25,7 @@ header small{display:block;color:var(--mut);font-weight:400;font-size:12px}
 form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid #342b52}
 textarea{flex:1;resize:none;max-height:120px;background:#120e1d;color:var(--tx);border:1px solid #3a2f5e;border-radius:14px;padding:10px 12px;font:inherit}
 .send{background:var(--ac);color:#25102a;border:0;border-radius:14px;font-weight:700;padding:0 16px;cursor:pointer}
-dialog{background:var(--panel);color:var(--tx);border:1px solid #3a2f5e;border-radius:16px;max-width:92vw;width:440px}
+dialog{background:var(--panel);color:var(--tx);border:1px solid #3a2f5e;border-radius:16px;max-width:92vw;width:440px;max-height:85dvh;overflow:auto}
 dialog label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
 dialog input,dialog select{width:100%;padding:9px;border-radius:10px;border:1px solid #3a2f5e;background:#120e1d;color:var(--tx);font:inherit}
 dialog .row{display:flex;gap:8px;margin-top:16px;justify-content:flex-end}
@@ -58,13 +58,13 @@ dialog button{padding:9px 14px;border-radius:10px;border:0;cursor:pointer;font-w
   <label>Servidor de chat (opcional, formato OpenAI)</label><input id="cUrl" placeholder="vazio = usa o gratuito padrão">
   <label>Chave de API (opcional)</label><input id="cKey" type="password">
   <label>Modelo (opcional)</label><input id="cMod" placeholder="openai">
-  <div class="row"><button id="limpa" style="background:#4a2a3a;color:#fff">Limpar conversa</button><button id="ok" style="background:var(--ac);color:#25102a">Salvar</button></div>
+  <label>Velocidade da voz</label><input id="cRate" type="number" min="0.7" max="1.6" step="0.05"><label>API de imagens (endpoint compatível com OpenAI)</label><input id="cImageUrl" type="url"><label>Chave de imagens</label><input id="cImageKey" type="password"><label>API de vídeo (POST que retorna URL do vídeo)</label><input id="cVideoUrl" type="url"><label>Chave de vídeo</label><input id="cVideoKey" type="password"><div class="row"><button id="limpa" style="background:#4a2a3a;color:#fff">Limpar conversa</button><button id="ok" style="background:var(--ac);color:#25102a">Salvar</button></div>
 </dialog>
 
 <script>
 const $=id=>document.getElementById(id);
 const log=$('log'),t=$('t');
-const S={nome:'Helena',pers:'Você é uma assistente virtual simpática, carinhosa e direta. Responda em português do Brasil, de forma curta e natural.',voz:'',url:'',key:'',mod:'openai',falar:true,hist:[]};
+const S={nome:'Helena',pers:'Você é uma assistente virtual simpática, carinhosa e direta. Responda em português do Brasil, de forma curta e natural.',voz:'',url:'',key:'',mod:'openai',falar:true,hist:[],rate:1.15,imageUrl:'',imageKey:'',videoUrl:'',videoKey:''};
 try{Object.assign(S,JSON.parse(localStorage.getItem('helena')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('helena',JSON.stringify(S))}catch(e){}};
 
@@ -92,15 +92,17 @@ function fala(txt){
   const u=new SpeechSynthesisUtterance(txt.replace(/https?:\S+/g,''));
   u.lang='pt-BR';
   let v=vozes.find(x=>x.name===S.voz)||vozes.find(x=>/(female|feminina|maria|francisca|luciana|vit[oó]ria|google portugu)/i.test(x.name))||vozes[0];
-  if(v)u.voice=v;u.pitch=1.1;speechSynthesis.speak(u);
+  if(v)u.voice=v;u.pitch=1.03;u.rate=S.rate;speechSynthesis.speak(u);
 }
-$('voz').onclick=()=>{S.falar=!S.falar;$('voz').classList.toggle('on',S.falar);$('voz').textContent=S.falar?'🔊':'🔇';if(!S.falar)speechSynthesis.cancel();save()};
+$('voz').onclick=()=>{S.falar=!S.falar;$('voz').classList.toggle('on',S.falar);$('voz').textContent=S.falar?'🔊':'🔇';if(!S.falar){window.speechSynthesis?.cancel();window.Capacitor?.Plugins?.TextToSpeech?.stop().catch(()=>{})};save()};
 
 
 /* ---- microfone nativo ---- */
 $('mic').onclick = async () => {
   try {
-    const sr = window.Capacitor.Plugins.SpeechRecognition;
+    const sr = window.Capacitor?.Plugins?.SpeechRecognition;
+    if(!sr) throw new Error('Reconhecimento nativo indisponível. Use o microfone do teclado.');
+    const available=await sr.available(); if(!available.available) throw new Error('Ative o serviço de reconhecimento de voz do Google no Android.');
     const perm = await sr.requestPermissions();
 
     if (perm.speechRecognition !== 'granted') {
@@ -124,18 +126,19 @@ $('mic').onclick = async () => {
 };
 
 /* ---- voz nativa ---- */
+const falaWeb=fala;
 fala = async function(txt) {
   if (!S.falar) return;
   try {
     await window.Capacitor.Plugins.TextToSpeech.speak({
       text: txt,
       lang: 'pt-BR',
-      rate: 1.05,
-      pitch: 1.1,
+      rate: S.rate,
+      pitch: 1.03,
       volume: 1.0
     });
   } catch(e) {
-    hint('Erro na voz: ' + e.message);
+    falaWeb(txt);
   }
 };
 
@@ -145,6 +148,16 @@ function urlImagem(prompt){
   return 'https://image.pollinations.ai/prompt/'+encodeURIComponent(prompt)+'?width=768&height=1024&nologo=true&seed='+seed;
 }
 
+async function gerarMidia(prompt,video){
+ const url=video?S.videoUrl:S.imageUrl, key=video?S.videoKey:S.imageKey;
+ if(!url) throw new Error('Configure a API de '+(video?'vídeo':'imagem')+' na engrenagem.');
+ const h={'Content-Type':'application/json'};if(key)h.Authorization='Bearer '+key;
+ const r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify({prompt})});
+ if(!r.ok)throw new Error('HTTP '+r.status);
+ const j=await r.json();const u=j.data?.[0]?.url||j.video_url||j.url;
+ if(typeof u!=='string'||!/^https:\/\//i.test(u))throw new Error('A API não retornou uma URL HTTPS pronta. APIs assíncronas exigem adaptador.');
+ return u;
+}
 /* ---- chat ---- */
 async function pergunta(){
   const msgs=[{role:'system',content:S.pers+' Seu nome é '+S.nome+'.'}].concat(S.hist.slice(-16));
@@ -159,11 +172,13 @@ $('f').onsubmit=async e=>{
   e.preventDefault();
   const txt=t.value.trim();if(!txt)return;t.value='';
   add('user',txt);
+  const vm=txt.match(/^\/video\s+(.+)/i);
+  if(vm){const b=add('bot','Gerando vídeo...');try{const u=await gerarMidia(vm[1],true);b.textContent='Seu vídeo:';const v=document.createElement('video');v.src=u;v.controls=true;v.style.maxWidth='100%';b.appendChild(v);}catch(e){b.textContent=e.message;}return;}
   const m=txt.match(/^\/(imagem|img)\s+(.+)/i)||txt.match(/^(?:gera|gere|cria|crie|faz|faça|desenha|desenhe)\s+(?:uma?\s+)?imagem\s+(?:de|da|do)?\s*(.+)/i);
   if(m){
     const p=m[m.length-1];
     const b=add('bot','Gerando sua imagem...');
-    const u=urlImagem(p);const im=new Image();
+    let u;try{u=S.imageUrl?await gerarMidia(p,false):urlImagem(p)}catch(e){b.textContent=e.message;return;}const im=new Image();
     im.onload=()=>{b.remove();add('bot','Aqui está!',u);fala('Aqui está a sua imagem!')};
     im.onerror=()=>{b.textContent='Não consegui gerar a imagem agora. Tente de novo ou mude a descrição.'};
     im.src=u;return;
@@ -182,12 +197,12 @@ $('f').onsubmit=async e=>{
 t.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('f').requestSubmit()}});
 
 /* ---- config ---- */
-$('cfg').onclick=()=>{$('cNome').value=S.nome;$('cPers').value=S.pers;$('cUrl').value=S.url;$('cKey').value=S.key;$('cMod').value=S.mod;try{carregaVozes()}catch(e){};$('dlg').showModal()};
-$('ok').onclick=()=>{S.nome=$('cNome').value||'Helena';S.pers=$('cPers').value;S.voz=$('cVoz').value;S.url=$('cUrl').value.trim();S.key=$('cKey').value.trim();S.mod=$('cMod').value.trim()||'openai';$('nm').textContent=S.nome;$('dlg').close();save()};
+$('cfg').onclick=()=>{$('cRate').value=S.rate;$('cImageUrl').value=S.imageUrl;$('cImageKey').value=S.imageKey;$('cVideoUrl').value=S.videoUrl;$('cVideoKey').value=S.videoKey;$('cNome').value=S.nome;$('cPers').value=S.pers;$('cUrl').value=S.url;$('cKey').value=S.key;$('cMod').value=S.mod;try{carregaVozes()}catch(e){};$('dlg').showModal()};
+$('ok').onclick=()=>{S.rate=Math.min(1.6,Math.max(.7,Number($('cRate').value)||1.15));S.imageUrl=$('cImageUrl').value.trim();S.imageKey=$('cImageKey').value.trim();S.videoUrl=$('cVideoUrl').value.trim();S.videoKey=$('cVideoKey').value.trim();S.nome=$('cNome').value||'Helena';S.pers=$('cPers').value;S.voz=$('cVoz').value;S.url=$('cUrl').value.trim();S.key=$('cKey').value.trim();S.mod=$('cMod').value.trim()||'openai';$('nm').textContent=S.nome;$('dlg').close();save()};
 $('limpa').onclick=()=>{S.hist=[];log.innerHTML='';save();hint('Conversa limpa.');$('dlg').close()};
 
 $('nm').textContent=S.nome;$('voz').textContent=S.falar?'🔊':'🔇';$('voz').classList.toggle('on',S.falar);
-hint('Oi! Eu sou a '+S.nome+'. Converse comigo por texto ou voz. Para imagens, escreva: /imagem descrição');
+hint('Oi! Eu sou a '+S.nome+'. Converse comigo por texto ou voz. Para imagens: /imagem descrição. Para vídeos: /video descrição (API configurada).');
 S.hist.filter(x=>x.role!=='system').slice(-10).forEach(x=>add(x.role==='user'?'user':'bot',x.content));
 </script>
 </body>
