@@ -96,12 +96,47 @@ function fala(txt){
 }
 $('voz').onclick=()=>{S.falar=!S.falar;$('voz').classList.toggle('on',S.falar);$('voz').textContent=S.falar?'🔊':'🔇';if(!S.falar)speechSynthesis.cancel();save()};
 
-/* ---- microfone ---- */
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-$('mic').onclick=()=>{
-  if(!SR){hint('Seu navegador não suporta reconhecimento de voz. Use o Chrome.');return}
-  const r=new SR();r.lang='pt-BR';r.onresult=e=>{t.value=e.results[0][0].transcript;$('f').requestSubmit()};
-  r.onerror=()=>hint('Não consegui ouvir. Verifique a permissão do microfone.');r.start();
+
+/* ---- microfone nativo ---- */
+$('mic').onclick = async () => {
+  try {
+    const sr = window.Capacitor.Plugins.SpeechRecognition;
+    const perm = await sr.requestPermissions();
+
+    if (perm.speechRecognition !== 'granted') {
+      hint('Autorize o microfone nas configurações.');
+      return;
+    }
+
+    const r = await sr.start({
+      language: 'pt-BR',
+      maxResults: 1,
+      popup: true
+    });
+
+    if (r.matches && r.matches.length) {
+      t.value = r.matches[0];
+      $('f').requestSubmit();
+    }
+  } catch(e) {
+    hint('Erro no microfone: ' + e.message);
+  }
+};
+
+/* ---- voz nativa ---- */
+fala = async function(txt) {
+  if (!S.falar) return;
+  try {
+    await window.Capacitor.Plugins.TextToSpeech.speak({
+      text: txt,
+      lang: 'pt-BR',
+      rate: 1.05,
+      pitch: 1.1,
+      volume: 1.0
+    });
+  } catch(e) {
+    hint('Erro na voz: ' + e.message);
+  }
 };
 
 /* ---- imagem ---- */
