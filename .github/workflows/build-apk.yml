@@ -43,7 +43,17 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug -Pandroid.injected.version.code=$((1000 + GITHUB_RUN_NUMBER))
+          ./gradlew assembleDebug -Pandroid.injected.version.code=$((1000 + GITHUB_RUN_NUMBER)) -Pandroid.injected.signing.store.file="$HOME/.android/debug.keystore" -Pandroid.injected.signing.store.password=android -Pandroid.injected.signing.key.alias=androiddebugkey -Pandroid.injected.signing.key.password=android
+
+      - name: Verificar assinatura do APK
+        run: |
+          set -euo pipefail
+          expected=$(keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          actual=$("$signer" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          echo "Certificado esperado: $expected"
+          echo "Certificado APK: $actual"
+          test "$expected" = "$actual"
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
