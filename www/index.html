@@ -201,6 +201,25 @@ async function wanVideo(prompt){
  if(typeof u!=='string'||!u.startsWith('https://'))throw Error('Vídeo sem URL válida');
  return u;
 }
+async function animarFoto(img,prompt){
+ const base='https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space';
+ const h={};const key=S.videoKey||S.imageKey;if(key.startsWith('hf_'))h.Authorization='Bearer '+key;
+ const form=new FormData();form.append('files',await (await fetch(img)).blob(),'foto.jpg');
+ const upload=await fetch(base+'/gradio_api/upload',{method:'POST',headers:h,body:form});
+ if(!upload.ok)throw Error('Envio da foto: HTTP '+upload.status);
+ const files=await upload.json();if(!Array.isArray(files)||typeof files[0]!=='string')throw Error('Foto não recebida pelo servidor.');
+ const endpoint=base+'/gradio_api/call/generate_video';
+ const r=await fetch(endpoint,{method:'POST',headers:{...h,'Content-Type':'application/json'},body:JSON.stringify({data:[{path:files[0],meta:{_type:'gradio.FileData'}},prompt,4,'blurry, distorted, low quality',2,1,1,42,true]})});
+ if(!r.ok)throw Error('Animação HTTP '+r.status);
+ const j=await r.json();if(!j.event_id)throw Error('Fila indisponível.');
+ const q=await fetch(endpoint+'/'+encodeURIComponent(j.event_id),{headers:h});
+ if(!q.ok)throw Error('Fila HTTP '+q.status);
+ const raw=await q.text();const match=raw.match(/event: complete\s*\ndata: ([^\n]+)/);
+ if(!match)throw Error('Animação não concluída. Confira a cota e disponibilidade do Space.');
+ const data=JSON.parse(match[1]);const f=data[0]?.video||data[0];const u=f?.url;
+ if(typeof u!=='string'||!u.startsWith('https://'))throw Error('Vídeo sem URL válida.');
+ return u;
+}
 async function gerarMidia(prompt,video){
  if(video&&!S.videoUrl)return wanVideo(prompt);
  const url=video?S.videoUrl:S.imageUrl, key=video?S.videoKey:S.imageKey;
@@ -227,6 +246,15 @@ $('f').onsubmit=async e=>{
   const img=photo;const txt=t.value.trim()||(img?'Analise esta imagem.':'');if(!txt)return;t.value='';clearPhoto();
   add('user',txt,img);
   const vm=txt.match(/^\/v[ií]deo\s+(.+)/i)||txt.match(/^(?:gera|gere|cria|crie|faz|faça)\s+(?:um\s+)?v[ií]deo\s+(?:de\s+)?(.+)/i);
+  const am=txt.match(/^\/animar(?:\s+([\s\S]+))?$/i);
+  if(am||(vm&&img)){
+    if(!img){hint('Anexe uma foto antes de usar /animar.');return;}
+    if(mediaBusy){hint('Aguarde a geração atual.');return;}
+    if(!confirm('Enviar esta foto ao serviço externo Hugging Face para gerar um vídeo?'))return;
+    mediaBusy=true;const b=add('bot','Enviando foto e gerando animação...');
+    try{const u=await animarFoto(img,(am?am[1]:vm[1])||'Movimento suave e natural, câmera estável');b.textContent='Sua animação:';const v=document.createElement('video');v.src=u;v.controls=true;v.playsInline=true;v.style.maxWidth='100%';b.appendChild(v);const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';a.textContent='Abrir/baixar vídeo';b.appendChild(document.createElement('br'));b.appendChild(a);}
+    catch(e){b.textContent='Erro na animação: '+e.message;}finally{mediaBusy=false}return;
+  }
   if(vm&&!img){if(mediaBusy){hint('Aguarde a geração atual.');return;}mediaBusy=true;const b=add('bot','Gerando vídeo...');try{const u= S.videoUrl.startsWith('https://router.huggingface.co/')?await hfMedia(vm[1],true):await gerarMidia(vm[1],true);b.textContent='Seu vídeo:';const v=document.createElement('video');v.src=u;v.controls=true;v.style.maxWidth='100%';b.appendChild(v);const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';a.textContent='Abrir/baixar vídeo';b.appendChild(document.createElement('br'));b.appendChild(a);}catch(e){b.textContent=e.message;}finally{mediaBusy=false}return;}
   const m=txt.match(/^\/(imagem|img)\s+(.+)/i)||txt.match(/^(?:gera|gere|cria|crie|faz|faça|desenha|desenhe)\s+(?:uma?\s+)?(?:imagem|foto)\s+(?:(?:de|da|do)\s+)?(.+)/i);
   if(m&&!img){
@@ -259,7 +287,7 @@ $('ok').onclick=()=>{S.provider=$('provider').value;S.rate=Math.min(1.6,Math.max
 $('limpa').onclick=()=>{S.hist=[];log.innerHTML='';save();hint('Conversa limpa.');$('dlg').close()};
 
 $('nm').textContent=S.nome;$('voz').textContent=S.falar?'🔊':'🔇';$('voz').classList.toggle('on',S.falar);
-hint('Oi! Eu sou a '+S.nome+'. Converse comigo por texto ou voz. Use 📎 ou 📷 para enviar fotos a um modelo compatível com visão. Para imagens: /imagem descrição. Para vídeos: /video descrição (API configurada).');
+hint('Oi! Eu sou a '+S.nome+'. Converse comigo por texto ou voz. Use 📎 ou 📷 para enviar fotos a um modelo compatível com visão. Para imagens: /imagem descrição. Para vídeos: /video descrição. Para animar uma foto: anexe e use /animar descrição.');
 S.hist.filter(x=>x.role!=='system').slice(-10).forEach(x=>add(x.role==='user'?'user':'bot',Array.isArray(x.content)?x.content.filter(p=>p.type==='text').map(p=>p.text).join(' '):x.content));
 </script>
 </body>
