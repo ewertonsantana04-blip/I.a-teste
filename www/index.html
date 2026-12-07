@@ -197,6 +197,11 @@ let mediaBusy=false;
 async function hfMedia(prompt,video){
  const key=video?(S.videoKey||S.imageKey):S.imageKey;
  if(!key.startsWith('hf_'))throw Error('Configure sua chave Hugging Face.');
+ if(!video && (!S.imageUrl || S.imageUrl.includes('/hf-inference/models/black-forest-labs/FLUX.1-schnell'))){
+ const r=await fetch('https://router.huggingface.co/fal-ai/fal-ai/flux/schnell',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({prompt,image_size:'portrait_4_3'})});
+ if(!r.ok)throw Error('Hugging Face HTTP '+r.status+' — '+({401:'chave inválida',402:'créditos insuficientes',403:'permissão negada',410:'endpoint indisponível',429:'limite de uso'}[r.status]||'falha do provedor'));
+ const data=await r.json();const image=data.images?.[0]?.url;if(!image || !image.startsWith('https://'))throw Error('Provedor não retornou imagem.');return image;
+ }
  const url=video?S.videoUrl:(S.imageUrl||'https://router.huggingface.co/hf-inference/models/stabilityai/stable-diffusion-xl-base-1.0');
  if(!url)throw Error('Configure um endpoint Hugging Face de vídeo disponível na sua conta.');
  if(!url.startsWith('https://router.huggingface.co/'))throw Error('Use um endpoint oficial do router Hugging Face.');
