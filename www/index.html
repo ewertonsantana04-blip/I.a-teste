@@ -213,11 +213,16 @@ fala = async function(txt) {
 $('testVoice').onclick=()=>{S.neuralVoice=$('neuralVoice').value;S.voz=$('cVoz').value;S.rate=Number($('cRate').value)||1.15;fala('Olá, eu sou a Helena. Como posso ajudar você?')};
 /* ---- imagem ---- */
 let mediaBusy=false;
+function improveImagePrompt(prompt){
+ const p=String(prompt).trim();
+ if(/anime|mangá|manga|cartoon|desenho|ilustração|pixel art|3d|pintura|aquarela|stylized/i.test(p))return p+', coherent composition, clean details, consistent proportions, intentional lighting, polished artwork';
+ return p+', natural realistic proportions, coherent anatomy, authentic textures, balanced composition, realistic lighting, fine detail, natural colors, avoid excessive smoothing and artificial plastic appearance';
+}
 async function hfMedia(prompt,video){
  const key=video?(S.videoKey||S.imageKey):S.imageKey;
  if(!key.startsWith('hf_'))throw Error('Configure sua chave Hugging Face.');
  if(!video && (!S.imageUrl || S.imageUrl.includes('/hf-inference/models/black-forest-labs/FLUX.1-schnell'))){
- const r=await fetch('https://router.huggingface.co/fal-ai/fal-ai/flux/schnell',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({prompt,image_size:'portrait_4_3'})});
+ const r=await fetch('https://router.huggingface.co/fal-ai/fal-ai/flux/schnell',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({prompt,image_size:/paisagem|landscape|horizontal|wallpaper/i.test(prompt)?'landscape_16_9':/quadrad[oa]|square/i.test(prompt)?'square_hd':'portrait_4_3'})});
  if(!r.ok)throw Error('Hugging Face HTTP '+r.status+' — '+({401:'chave inválida',402:'créditos insuficientes',403:'permissão negada',410:'endpoint indisponível',429:'limite de uso'}[r.status]||'falha do provedor'));
  const data=await r.json();const image=data.images?.[0]?.url;if(!image || !image.startsWith('https://'))throw Error('Provedor não retornou imagem.');return image;
  }
@@ -231,7 +236,7 @@ async function hfMedia(prompt,video){
 
 function urlImagem(prompt){
   const seed=Math.floor(Math.random()*1e9);
-  return 'https://image.pollinations.ai/prompt/'+encodeURIComponent(prompt)+'?width=1024&height=1536&model=flux&nologo=true&seed='+seed;
+  const landscape=/paisagem|landscape|horizontal|wallpaper/i.test(prompt),square=/quadrad[oa]|square/i.test(prompt);const width=landscape?1536:1024,height=landscape?864:square?1024:1536;return 'https://image.pollinations.ai/prompt/'+encodeURIComponent(prompt)+'?width='+width+'&height='+height+'&model=flux&nologo=true&seed='+seed;
 }
 
 async function wanVideo(prompt){
@@ -352,7 +357,7 @@ $('f').onsubmit=async e=>{
     if(S.provider==='poll'&&Date.now()-S.lastPoll<45000){const b=add('bot','');const tick=()=>{const n=Math.max(0,Math.ceil((45000-Date.now()+S.lastPoll)/1000));b.textContent=n?'Aguarde '+n+' segundos para gerar outra imagem.':'Já pode pedir outra imagem.';if(n)setTimeout(tick,1000)};tick();return;}
     mediaBusy=true;const p=m[m.length-1];
     const b=add('bot','Gerando sua imagem...');
-    let u;try{if(S.provider==='hf')u=await hfMedia(p,false);else if(S.provider==='custom')u=await gerarMidia(p,false);else{S.lastPoll=Date.now();save();u=urlImagem(p)}}catch(e){mediaBusy=false;b.textContent=e.message;return;}const im=new Image();
+    let u;try{const refined=improveImagePrompt(p);if(S.provider==='hf')u=await hfMedia(refined,false);else if(S.provider==='custom')u=await gerarMidia(refined,false);else{S.lastPoll=Date.now();save();u=urlImagem(refined)}}catch(e){mediaBusy=false;b.textContent=e.message;return;}const im=new Image();
     im.onload=()=>{mediaBusy=false;b.remove();add('bot','Aqui está!',u);fala('Aqui está a sua imagem!')};
     im.onerror=()=>{mediaBusy=false;b.textContent='Não consegui gerar a imagem agora. Tente de novo ou mude a descrição.'};
     im.src=u;return;
