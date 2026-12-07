@@ -207,7 +207,7 @@ async function hfMedia(prompt,video){
 
 function urlImagem(prompt){
   const seed=Math.floor(Math.random()*1e9);
-  return 'https://image.pollinations.ai/prompt/'+encodeURIComponent(prompt)+'?width=768&height=1024&nologo=true&seed='+seed;
+  return 'https://image.pollinations.ai/prompt/'+encodeURIComponent(prompt)+'?width=1024&height=1536&model=flux&nologo=true&seed='+seed;
 }
 
 async function wanVideo(prompt){
