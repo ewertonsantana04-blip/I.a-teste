@@ -28,11 +28,22 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Restaurar assinatura permanente
+        env:
+          HELENA_KEYSTORE: ${{ secrets.HELENA_KEYSTORE }}
+        run: |
+          if [ -z "$HELENA_KEYSTORE" ]; then
+            echo "::error::Configure o secret HELENA_KEYSTORE antes de compilar."
+            exit 1
+          fi
+          mkdir -p "$HOME/.android"
+          printf '%s' "$HELENA_KEYSTORE" | base64 --decode > "$HOME/.android/debug.keystore"
+
       - name: Compilar APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug -Pandroid.injected.version.code=$((1000 + GITHUB_RUN_NUMBER))
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
