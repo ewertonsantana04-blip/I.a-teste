@@ -147,7 +147,7 @@ $('f').onsubmit=async e=>{
 t.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('f').requestSubmit()}});
 
 /* ---- config ---- */
-$('cfg').onclick=()=>{$('cNome').value=S.nome;$('cPers').value=S.pers;$('cUrl').value=S.url;$('cKey').value=S.key;$('cMod').value=S.mod;carregaVozes();$('dlg').showModal()};
+$('cfg').onclick=()=>{$('cNome').value=S.nome;$('cPers').value=S.pers;$('cUrl').value=S.url;$('cKey').value=S.key;$('cMod').value=S.mod;try{carregaVozes()}catch(e){};$('dlg').showModal()};
 $('ok').onclick=()=>{S.nome=$('cNome').value||'Helena';S.pers=$('cPers').value;S.voz=$('cVoz').value;S.url=$('cUrl').value.trim();S.key=$('cKey').value.trim();S.mod=$('cMod').value.trim()||'openai';$('nm').textContent=S.nome;$('dlg').close();save()};
 $('limpa').onclick=()=>{S.hist=[];log.innerHTML='';save();hint('Conversa limpa.');$('dlg').close()};
 
