@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; connect-src 'self' https:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Helena - Assistente</title>
@@ -69,6 +71,15 @@ dialog button{padding:9px 14px;border-radius:10px;border:0;cursor:pointer;font-w
 </dialog>
 
 <script>
+// Security: never transmit credentials or prompts over cleartext or follow redirects.
+const originalFetch=window.fetch.bind(window);
+window.fetch=(input,init={})=>{
+ const u=new URL(typeof input==='string'?input:input.url||String(input),location.href);
+ if(u.protocol!=='https:' && u.protocol!=='data:' && u.protocol!=='blob:')return Promise.reject(Error('Conexão insegura bloqueada.'));
+ if(u.username||u.password)return Promise.reject(Error('URL com credenciais bloqueada.'));
+ if(u.protocol==='https:' && /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[)/i.test(u.hostname))return Promise.reject(Error('Endereço local bloqueado.'));
+ return originalFetch(input,{...init,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer'});
+};
 const $=id=>document.getElementById(id);
 const log=$('log'),t=$('t');
 const S={nome:'Helena',pers:'Você é uma assistente virtual simpática, carinhosa e direta. Responda em português do Brasil, de forma curta e natural.',voz:'',url:'',key:'',mod:'openai',falar:true,hist:[],rate:1.15,imageUrl:'',imageKey:'',videoUrl:'',videoKey:'',provider:'poll',lastPoll:0};
