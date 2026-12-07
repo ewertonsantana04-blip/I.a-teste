@@ -61,7 +61,7 @@ dialog button{padding:9px 14px;border-radius:10px;border:0;cursor:pointer;font-w
   <label>Servidor de chat (opcional, formato OpenAI)</label><input id="cUrl" placeholder="vazio = usa o gratuito padrão">
   <label>Chave de API (opcional)</label><input id="cKey" type="password">
   <label>Modelo (opcional)</label><input id="cMod" placeholder="openai">
-  <label>Velocidade da voz</label><input id="cRate" type="number" min="0.7" max="1.6" step="0.05"><label>Gerador de imagens</label><select id="provider"><option value="poll">Pollinations grátis</option><option value="hf">Hugging Face (créditos limitados)</option><option value="custom">API personalizada</option></select><label>API de imagens (opcional para Hugging Face)</label><input id="cImageUrl" type="url"><label>Chave de imagens</label><input id="cImageKey" type="password"><label>API de vídeo (POST que retorna URL do vídeo)</label><input id="cVideoUrl" type="url"><label>Chave de vídeo</label><input id="cVideoKey" type="password"><div class="row"><button id="limpa" style="background:#4a2a3a;color:#fff">Limpar conversa</button><button id="ok" style="background:var(--ac);color:#25102a">Salvar</button></div>
+  <label>Velocidade da voz</label><input id="cRate" type="number" min="0.7" max="1.6" step="0.05"><label>Gerador de imagens</label><select id="provider"><option value="poll">Pollinations grátis</option><option value="hf">Hugging Face (créditos limitados)</option><option value="custom">API personalizada</option></select><label>API de imagens (opcional para Hugging Face)</label><input id="cImageUrl" type="url"><label>Chave de imagens</label><input id="cImageKey" type="password"><label>API de vídeo (vazio = Wan 2.2 gratuito, sujeito a cota)</label><input id="cVideoUrl" type="url"><label>Chave de vídeo</label><input id="cVideoKey" type="password"><div class="row"><button id="limpa" style="background:#4a2a3a;color:#fff">Limpar conversa</button><button id="ok" style="background:var(--ac);color:#25102a">Salvar</button></div>
 </dialog>
 
 <script>
@@ -186,7 +186,23 @@ function urlImagem(prompt){
   return 'https://image.pollinations.ai/prompt/'+encodeURIComponent(prompt)+'?width=768&height=1024&nologo=true&seed='+seed;
 }
 
+async function wanVideo(prompt){
+ const base='https://mastap-wan22-remix-sfw-t2v.hf.space';
+ const h={'Content-Type':'application/json'};
+ const key=S.videoKey||S.imageKey;if(key.startsWith('hf_'))h.Authorization='Bearer '+key;
+ const r=await fetch(base+'/gradio_api/call/generate_video',{method:'POST',headers:h,body:JSON.stringify({data:[prompt,'blurry, low quality, distorted anatomy',3,8,1,0,true]})});
+ if(!r.ok)throw Error('Wan HTTP '+r.status);
+ const j=await r.json();if(!j.event_id)throw Error('Fila indisponível');
+ const q=await fetch(base+'/gradio_api/call/generate_video/'+encodeURIComponent(j.event_id),{headers:h});
+ if(!q.ok)throw Error('Fila HTTP '+q.status);
+ const raw=await q.text();const match=raw.match(/event: complete\s*\ndata: ([^\n]+)/);
+ if(!match)throw Error('Geração não concluída. Confira a cota do Space.');
+ const data=JSON.parse(match[1]);const f=data[0]?.video||data[0];const u=f?.url;
+ if(typeof u!=='string'||!u.startsWith('https://'))throw Error('Vídeo sem URL válida');
+ return u;
+}
 async function gerarMidia(prompt,video){
+ if(video&&!S.videoUrl)return wanVideo(prompt);
  const url=video?S.videoUrl:S.imageUrl, key=video?S.videoKey:S.imageKey;
  if(!url) throw new Error('Configure a API de '+(video?'vídeo':'imagem')+' na engrenagem.');
  const h={'Content-Type':'application/json'};if(key)h.Authorization='Bearer '+key;
@@ -211,7 +227,7 @@ $('f').onsubmit=async e=>{
   const img=photo;const txt=t.value.trim()||(img?'Analise esta imagem.':'');if(!txt)return;t.value='';clearPhoto();
   add('user',txt,img);
   const vm=txt.match(/^\/v[ií]deo\s+(.+)/i)||txt.match(/^(?:gera|gere|cria|crie|faz|faça)\s+(?:um\s+)?v[ií]deo\s+(?:de\s+)?(.+)/i);
-  if(vm&&!img){if(mediaBusy){hint('Aguarde a geração atual.');return;}mediaBusy=true;const b=add('bot','Gerando vídeo...');try{const u= S.videoUrl.startsWith('https://router.huggingface.co/')?await hfMedia(vm[1],true):await gerarMidia(vm[1],true);b.textContent='Seu vídeo:';const v=document.createElement('video');v.src=u;v.controls=true;v.style.maxWidth='100%';b.appendChild(v);}catch(e){b.textContent=e.message;}finally{mediaBusy=false}return;}
+  if(vm&&!img){if(mediaBusy){hint('Aguarde a geração atual.');return;}mediaBusy=true;const b=add('bot','Gerando vídeo...');try{const u= S.videoUrl.startsWith('https://router.huggingface.co/')?await hfMedia(vm[1],true):await gerarMidia(vm[1],true);b.textContent='Seu vídeo:';const v=document.createElement('video');v.src=u;v.controls=true;v.style.maxWidth='100%';b.appendChild(v);const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';a.textContent='Abrir/baixar vídeo';b.appendChild(document.createElement('br'));b.appendChild(a);}catch(e){b.textContent=e.message;}finally{mediaBusy=false}return;}
   const m=txt.match(/^\/(imagem|img)\s+(.+)/i)||txt.match(/^(?:gera|gere|cria|crie|faz|faça|desenha|desenhe)\s+(?:uma?\s+)?(?:imagem|foto)\s+(?:(?:de|da|do)\s+)?(.+)/i);
   if(m&&!img){
     if(mediaBusy){hint('Aguarde a geração atual.');return;}
