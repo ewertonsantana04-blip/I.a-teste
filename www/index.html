@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Helena - Assistente</title>
+<style>
+:root{--bg:#14101c;--panel:#1e1830;--me:#7c4dff;--bot:#2a2243;--tx:#f2eefc;--mut:#9d93b8;--ac:#ff7ac6}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+#app{display:flex;flex-direction:column;height:100dvh;max-width:820px;margin:auto}
+header{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--panel);border-bottom:1px solid #342b52}
+.av{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,var(--ac),var(--me));display:grid;place-items:center;font-weight:700}
+header h1{font-size:17px;margin:0;flex:1}
+header small{display:block;color:var(--mut);font-weight:400;font-size:12px}
+.ib{background:none;border:0;color:var(--tx);font-size:20px;padding:6px 8px;border-radius:8px;cursor:pointer}
+.ib.on{background:#3a2f5e}
+#log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.m{max-width:85%;padding:10px 13px;border-radius:16px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word}
+.m.u{align-self:flex-end;background:var(--me);border-bottom-right-radius:4px}
+.m.b{align-self:flex-start;background:var(--bot);border-bottom-left-radius:4px}
+.m img{display:block;max-width:100%;border-radius:12px;margin-top:6px}
+.m a{color:var(--ac)}
+.hint{color:var(--mut);font-size:12.5px;text-align:center;padding:4px 10px}
+form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid #342b52}
+textarea{flex:1;resize:none;max-height:120px;background:#120e1d;color:var(--tx);border:1px solid #3a2f5e;border-radius:14px;padding:10px 12px;font:inherit}
+.send{background:var(--ac);color:#25102a;border:0;border-radius:14px;font-weight:700;padding:0 16px;cursor:pointer}
+dialog{background:var(--panel);color:var(--tx);border:1px solid #3a2f5e;border-radius:16px;max-width:92vw;width:440px}
+dialog label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
+dialog input,dialog select{width:100%;padding:9px;border-radius:10px;border:1px solid #3a2f5e;background:#120e1d;color:var(--tx);font:inherit}
+dialog .row{display:flex;gap:8px;margin-top:16px;justify-content:flex-end}
+dialog button{padding:9px 14px;border-radius:10px;border:0;cursor:pointer;font-weight:600}
+.dots span{animation:b 1s infinite;display:inline-block}.dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
+@keyframes b{50%{opacity:.2}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="av">H</div>
+    <h1><span id="nm">Helena</span><small>sua assistente virtual</small></h1>
+    <button class="ib on" id="voz" title="Voz ligada/desligada">🔊</button>
+    <button class="ib" id="cfg" title="Configurações">⚙️</button>
+  </header>
+  <div id="log"></div>
+  <form id="f">
+    <button type="button" class="ib" id="mic" title="Falar">🎤</button>
+    <textarea id="t" rows="1" placeholder="Fale com a Helena... (ou /imagem uma paisagem de pôr do sol)"></textarea>
+    <button class="send">Enviar</button>
+  </form>
+</div>
+
+<dialog id="dlg">
+  <h3 style="margin:0">Configurações</h3>
+  <label>Nome da assistente</label><input id="cNome">
+  <label>Personalidade (instruções)</label><input id="cPers">
+  <label>Voz</label><select id="cVoz"></select>
+  <label>Servidor de chat (opcional, formato OpenAI)</label><input id="cUrl" placeholder="vazio = usa o gratuito padrão">
+  <label>Chave de API (opcional)</label><input id="cKey" type="password">
+  <label>Modelo (opcional)</label><input id="cMod" placeholder="openai">
+  <div class="row"><button id="limpa" style="background:#4a2a3a;color:#fff">Limpar conversa</button><button id="ok" style="background:var(--ac);color:#25102a">Salvar</button></div>
+</dialog>
+
+<script>
+const $=id=>document.getElementById(id);
+const log=$('log'),t=$('t');
+const S={nome:'Helena',pers:'Você é uma assistente virtual simpática, carinhosa e direta. Responda em português do Brasil, de forma curta e natural.',voz:'',url:'',key:'',mod:'openai',falar:true,hist:[]};
+try{Object.assign(S,JSON.parse(localStorage.getItem('helena')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('helena',JSON.stringify(S))}catch(e){}};
+
+function add(role,text,img){
+  const d=document.createElement('div');d.className='m '+(role==='user'?'u':'b');
+  d.textContent=text||'';
+  if(img){const i=document.createElement('img');i.src=img;i.alt=text;d.appendChild(i);
+    const a=document.createElement('a');a.href=img;a.target='_blank';a.textContent='abrir/baixar imagem';d.appendChild(document.createElement('br'));d.appendChild(a);}
+  log.appendChild(d);log.scrollTop=log.scrollHeight;return d;
+}
+function hint(x){const h=document.createElement('div');h.className='hint';h.textContent=x;log.appendChild(h)}
+
+/* ---- voz ---- */
+let vozes=[];
+function carregaVozes(){
+  vozes=speechSynthesis.getVoices().filter(v=>/pt/i.test(v.lang));
+  const sel=$('cVoz');sel.innerHTML='<option value="">Automática (feminina)</option>';
+  vozes.forEach(v=>{const o=document.createElement('option');o.value=v.name;o.textContent=v.name+' ('+v.lang+')';sel.appendChild(o)});
+  sel.value=S.voz;
+}
+if('speechSynthesis' in window){carregaVozes();speechSynthesis.onvoiceschanged=carregaVozes}
+function fala(txt){
+  if(!S.falar||!('speechSynthesis' in window))return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(txt.replace(/https?:\S+/g,''));
+  u.lang='pt-BR';
+  let v=vozes.find(x=>x.name===S.voz)||vozes.find(x=>/(female|feminina|maria|francisca|luciana|vit[oó]ria|google portugu)/i.test(x.name))||vozes[0];
+  if(v)u.voice=v;u.pitch=1.1;speechSynthesis.speak(u);
+}
+$('voz').onclick=()=>{S.falar=!S.falar;$('voz').classList.toggle('on',S.falar);$('voz').textContent=S.falar?'🔊':'🔇';if(!S.falar)speechSynthesis.cancel();save()};
+
+/* ---- microfone ---- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+$('mic').onclick=()=>{
+  if(!SR){hint('Seu navegador não suporta reconhecimento de voz. Use o Chrome.');return}
+  const r=new SR();r.lang='pt-BR';r.onresult=e=>{t.value=e.results[0][0].transcript;$('f').requestSubmit()};
+  r.onerror=()=>hint('Não consegui ouvir. Verifique a permissão do microfone.');r.start();
+};
+
+/* ---- imagem ---- */
+function urlImagem(prompt){
+  const seed=Math.floor(Math.random()*1e9);
+  return 'https://image.pollinations.ai/prompt/'+encodeURIComponent(prompt)+'?width=768&height=1024&nologo=true&seed='+seed;
+}
+
+/* ---- chat ---- */
+async function pergunta(){
+  const msgs=[{role:'system',content:S.pers+' Seu nome é '+S.nome+'.'}].concat(S.hist.slice(-16));
+  const url=S.url||'https://text.pollinations.ai/openai';
+  const h={'Content-Type':'application/json'};if(S.key)h.Authorization='Bearer '+S.key;
+  const r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify({model:S.mod||'openai',messages:msgs})});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const j=await r.json();return j.choices[0].message.content.trim();
+}
+
+$('f').onsubmit=async e=>{
+  e.preventDefault();
+  const txt=t.value.trim();if(!txt)return;t.value='';
+  add('user',txt);
+  const m=txt.match(/^\/(imagem|img)\s+(.+)/i)||txt.match(/^(?:gera|gere|cria|crie|faz|faça|desenha|desenhe)\s+(?:uma?\s+)?imagem\s+(?:de|da|do)?\s*(.+)/i);
+  if(m){
+    const p=m[m.length-1];
+    const b=add('bot','Gerando sua imagem...');
+    const u=urlImagem(p);const im=new Image();
+    im.onload=()=>{b.remove();add('bot','Aqui está!',u);fala('Aqui está a sua imagem!')};
+    im.onerror=()=>{b.textContent='Não consegui gerar a imagem agora. Tente de novo ou mude a descrição.'};
+    im.src=u;return;
+  }
+  S.hist.push({role:'user',content:txt});
+  const b=add('bot','');b.innerHTML='<span class="dots"><span>●</span><span>●</span><span>●</span></span>';
+  try{
+    const a=await pergunta();
+    b.textContent=a;S.hist.push({role:'assistant',content:a});save();fala(a);
+  }catch(err){
+    b.textContent='Erro ao falar com o servidor ('+err.message+'). Confira a internet ou as configurações.';
+    S.hist.pop();
+  }
+  log.scrollTop=log.scrollHeight;
+};
+t.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('f').requestSubmit()}});
+
+/* ---- config ---- */
+$('cfg').onclick=()=>{$('cNome').value=S.nome;$('cPers').value=S.pers;$('cUrl').value=S.url;$('cKey').value=S.key;$('cMod').value=S.mod;carregaVozes();$('dlg').showModal()};
+$('ok').onclick=()=>{S.nome=$('cNome').value||'Helena';S.pers=$('cPers').value;S.voz=$('cVoz').value;S.url=$('cUrl').value.trim();S.key=$('cKey').value.trim();S.mod=$('cMod').value.trim()||'openai';$('nm').textContent=S.nome;$('dlg').close();save()};
+$('limpa').onclick=()=>{S.hist=[];log.innerHTML='';save();hint('Conversa limpa.');$('dlg').close()};
+
+$('nm').textContent=S.nome;$('voz').textContent=S.falar?'🔊':'🔇';$('voz').classList.toggle('on',S.falar);
+hint('Oi! Eu sou a '+S.nome+'. Converse comigo por texto ou voz. Para imagens, escreva: /imagem descrição');
+S.hist.filter(x=>x.role!=='system').slice(-10).forEach(x=>add(x.role==='user'?'user':'bot',x.content));
+</script>
+</body>
+</html>
