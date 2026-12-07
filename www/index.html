@@ -80,11 +80,19 @@ window.fetch=(input,init={})=>{
  if(u.protocol==='https:' && /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[)/i.test(u.hostname))return Promise.reject(Error('Endereço local bloqueado.'));
  return originalFetch(input,{...init,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer'});
 };
+async function startHelena(){
 const $=id=>document.getElementById(id);
 const log=$('log'),t=$('t');
 const S={nome:'Helena',pers:'Você é uma assistente virtual simpática, carinhosa e direta. Responda em português do Brasil, de forma curta e natural.',voz:'',url:'',key:'',mod:'openai',falar:true,hist:[],rate:1.15,imageUrl:'',imageKey:'',videoUrl:'',videoKey:'',provider:'poll',lastPoll:0};
-try{Object.assign(S,JSON.parse(localStorage.getItem('helena')||'{}'))}catch(e){}
-const save=()=>{try{localStorage.setItem('helena',JSON.stringify({...S,hist:S.hist.map(x=>Array.isArray(x.content)?{...x,content:x.content.filter(p=>p.type==='text').map(p=>p.text).join(' ')+' [foto enviada]'}:x)}))}catch(e){}};
+const vaultFields=['key','groqKey','geminiKey','routerKey','imageKey','videoKey','hist'];
+let vaultKey=null,vaultQueue=Promise.resolve();
+const vaultDB=()=>new Promise((resolve,reject)=>{const q=indexedDB.open('helena-vault',1);q.onupgradeneeded=()=>q.result.createObjectStore('keys');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
+async function getVaultKey(){const db=await vaultDB();try{let k=await new Promise((resolve,reject)=>{const q=db.transaction('keys').objectStore('keys').get('aes');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});if(k)return k;k=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);await new Promise((resolve,reject)=>{const tx=db.transaction('keys','readwrite');tx.objectStore('keys').put(k,'aes');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)});return k}finally{db.close()}}
+const bytes64=a=>btoa(Array.from(new Uint8Array(a),x=>String.fromCharCode(x)).join(''));
+const from64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
+async function initializeVault(){const old=JSON.parse(localStorage.getItem('helena')||'{}');vaultKey=await getVaultKey();const encrypted=localStorage.getItem('helena-vault');if(encrypted){const v=JSON.parse(encrypted);const data=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:from64(v.iv)},vaultKey,from64(v.data))));Object.assign(S,old,data)}else Object.assign(S,old);await save()}
+const save=()=>{const snapshot={...S,hist:S.hist.map(x=>Array.isArray(x.content)?{...x,content:x.content.filter(p=>p.type==='text').map(p=>p.text).join(' ')+' [foto enviada]'}:x)};const secret={},prefs={...snapshot};for(const f of vaultFields){secret[f]=snapshot[f];delete prefs[f]}vaultQueue=vaultQueue.catch(()=>{}).then(async()=>{if(!vaultKey)throw Error('Cofre indisponível');const iv=crypto.getRandomValues(new Uint8Array(12));const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},vaultKey,new TextEncoder().encode(JSON.stringify(secret)));localStorage.setItem('helena-vault',JSON.stringify({iv:bytes64(iv),data:bytes64(data)}));localStorage.setItem('helena',JSON.stringify(prefs))});vaultQueue.catch(()=>alert('Não foi possível salvar os dados protegidos.'));return vaultQueue};
+await initializeVault();
 const chatDefaults={groqKey:'',groqModel:'openai/gpt-oss-20b',geminiKey:'',geminiModel:'gemini-2.5-flash-lite',routerKey:'',routerModel:'openrouter/free'};
 for(const [k,v] of Object.entries(chatDefaults))if(typeof S[k]!=='string')S[k]=v;
 if(typeof S.neuralVoice!=='string')S.neuralVoice='Kore';
@@ -377,7 +385,9 @@ const b64=a=>btoa(Array.from(new Uint8Array(a),x=>String.fromCharCode(x)).join('
 const unb64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 async function backupKey(pass,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}
 $('backupOut').onclick=async()=>{try{const pass=$('backupPass').value;if(pass.length<8)throw Error('Use uma senha de pelo menos 8 caracteres.');const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12)),k=await backupKey(pass,salt);const data=Object.fromEntries(backupFields.map(x=>[x,S[x]]));const enc=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,new TextEncoder().encode(JSON.stringify(data)));$('backupData').value=JSON.stringify({v:1,salt:b64(salt),iv:b64(iv),data:b64(enc)});$('backupData').select();alert('Copie o código de backup e guarde em local seguro. Guarde a senha separadamente. O histórico não está incluído.');}catch(e){alert(e.message);}};
-$('backupIn').onclick=async()=>{try{const b=JSON.parse($('backupData').value);if(b.v!==1)throw Error('Formato inválido');const k=await backupKey($('backupPass').value,unb64(b.salt));const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(b.iv)},k,unb64(b.data));const data=JSON.parse(new TextDecoder().decode(plain));if(!confirm('Substituir configurações atuais pelas do backup?'))return;for(const x of backupFields){if(typeof data[x]===typeof S[x])S[x]=data[x];}save();alert('Configurações restauradas.');location.reload();}catch(e){alert('Não foi possível importar: confira o código e a senha.');}};
+$('backupIn').onclick=async()=>{try{const b=JSON.parse($('backupData').value);if(b.v!==1)throw Error('Formato inválido');const k=await backupKey($('backupPass').value,unb64(b.salt));const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(b.iv)},k,unb64(b.data));const data=JSON.parse(new TextDecoder().decode(plain));if(!confirm('Substituir configurações atuais pelas do backup?'))return;for(const x of backupFields){if(typeof data[x]===typeof S[x])S[x]=data[x];}await save();alert('Configurações restauradas.');location.reload();}catch(e){alert('Não foi possível importar: confira o código e a senha.');}};
+}
+startHelena().catch(()=>alert('Não foi possível abrir o cofre protegido. Seus dados existentes não foram apagados.'));
 </script>
 </body>
 </html>
