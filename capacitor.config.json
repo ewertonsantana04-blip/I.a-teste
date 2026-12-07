@@ -1,5 +1,10 @@
 {
   "appId": "com.helena.assistente",
   "appName": "Helena",
-  "webDir": "www"
+  "webDir": "www",
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
 }
