@@ -62,14 +62,14 @@ header{background:linear-gradient(110deg,#251c39,#35234b)}.av{box-shadow:0 0 18p
   <label>Nome da assistente</label><input id="cNome">
   <label>Personalidade (instruções)</label><input id="cPers">
   <label>Voz</label><select id="cVoz"><option value="">Automática (Android)</option></select><button type="button" id="testVoice">Testar voz</button>
-  <label>Servidor de chat (opcional, formato OpenAI)</label><input id="cUrl" placeholder="vazio = usa o gratuito padrão">
+  <label>Servidor de chat (opcional, formato OpenAI)</label><button type="button" id="localChat">Preencher Ollama local</button><input id="cUrl" placeholder="vazio = usa o gratuito padrão">
   <label>Chave de API (opcional)</label><input id="cKey" type="password"><button type="button" id="testApis">Testar conexões de chat</button><pre id="apiStatus" style="white-space:pre-wrap"></pre>
   <label>Modelo (opcional)</label><input id="cMod" placeholder="openai">
   <label>Alternativas de chat (troca automática; histórico enviado ao provedor ativo)</label>
 <label>Chave Groq</label><input id="groqKey" type="password"><label>Modelo Groq</label><input id="groqModel">
 <label>Chave Gemini</label><input id="geminiKey" type="password"><label>Modelo Gemini</label><input id="geminiModel">
 <label>Chave OpenRouter</label><input id="routerKey" type="password"><label>Modelo OpenRouter (somente gratuito)</label><input id="routerModel">
-<label>Voz neural online (Gemini; usa a chave Gemini e sua cota)</label><select id="neuralVoice"><option value="Kore">Kore — feminina</option><option value="Aoede">Aoede — feminina</option><option value="Leda">Leda — feminina</option><option value="">Android (offline)</option></select><label>Velocidade da voz</label><input id="cRate" type="number" min="0.7" max="1.6" step="0.05"><label>Gerador de imagens</label><select id="provider"><option value="poll">Pollinations grátis</option><option value="hf">Hugging Face (créditos limitados)</option><option value="custom">API personalizada</option></select><label>API de imagens (opcional para Hugging Face)</label><input id="cImageUrl" type="url"><label>Chave de imagens</label><input id="cImageKey" type="password"><label>API de vídeo (vazio = seleção automática Hugging Face, sujeita a créditos)</label><input id="cVideoUrl" type="url"><label>Chave de vídeo</label><input id="cVideoKey" type="password"><label>Backup protegido (salve as configurações antes de exportar)</label><input id="backupPass" type="password" placeholder="Senha do backup (mínimo 8 caracteres)"><textarea id="backupData" placeholder="Código de backup criptografado"></textarea><div class="row"><button id="backupOut">Exportar</button><button id="backupIn">Importar</button></div><div class="row"><button id="limpa" style="background:#4a2a3a;color:#fff">Limpar conversa</button><button id="ok" style="background:var(--ac);color:#25102a">Salvar</button></div>
+<label>Voz neural online (Gemini; usa a chave Gemini e sua cota)</label><select id="neuralVoice"><option value="Kore">Kore — feminina</option><option value="Aoede">Aoede — feminina</option><option value="Leda">Leda — feminina</option><option value="">Android (offline)</option></select><label>Velocidade da voz</label><input id="cRate" type="number" min="0.7" max="1.6" step="0.05"><label>Gerador de imagens</label><select id="provider"><option value="poll">Pollinations grátis</option><option value="hf">Hugging Face (créditos limitados)</option><option value="custom">API personalizada</option><option value="comfy">ComfyUI local (PC)</option></select><label>Servidor ComfyUI local (sem chave)</label><input id="comfyUrl" type="url" placeholder="http://192.168.100.2:8188"><label>API de imagens (opcional para Hugging Face)</label><input id="cImageUrl" type="url"><label>Chave de imagens</label><input id="cImageKey" type="password"><label>API de vídeo (vazio = seleção automática Hugging Face, sujeita a créditos)</label><input id="cVideoUrl" type="url"><label>Chave de vídeo</label><input id="cVideoKey" type="password"><label>Backup protegido (salve as configurações antes de exportar)</label><input id="backupPass" type="password" placeholder="Senha do backup (mínimo 8 caracteres)"><textarea id="backupData" placeholder="Código de backup criptografado"></textarea><div class="row"><button id="backupOut">Exportar</button><button id="backupIn">Importar</button></div><div class="row"><button id="limpa" style="background:#4a2a3a;color:#fff">Limpar conversa</button><button id="ok" style="background:var(--ac);color:#25102a">Salvar</button></div>
 </dialog>
 
 <script>
@@ -85,7 +85,7 @@ window.fetch=(input,init={})=>{
 async function startHelena(){
 const $=id=>document.getElementById(id);
 const log=$('log'),t=$('t');
-const S={nome:'Helena',pers:'Você é uma assistente virtual simpática, carinhosa e direta. Responda em português do Brasil, de forma curta e natural.',voz:'',url:'',key:'',mod:'openai',falar:true,hist:[],rate:1.15,imageUrl:'',imageKey:'',videoUrl:'',videoKey:'',provider:'poll',lastPoll:0,mem:[],notes:[]};
+const S={nome:'Helena',pers:'Você é uma assistente virtual simpática, carinhosa e direta. Responda em português do Brasil, de forma curta e natural.',voz:'',url:'',key:'',mod:'openai',falar:true,hist:[],rate:1.15,imageUrl:'',imageKey:'',videoUrl:'',videoKey:'',provider:'poll',comfyUrl:'http://192.168.100.2:8188',lastPoll:0,mem:[],notes:[]};
 const vaultFields=['key','groqKey','geminiKey','routerKey','imageKey','videoKey','hist','mem','notes'];
 let vaultKey=null,vaultQueue=Promise.resolve();
 const vaultDB=()=>new Promise((resolve,reject)=>{const q=indexedDB.open('helena-vault',1);q.onupgradeneeded=()=>q.result.createObjectStore('keys');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
@@ -237,6 +237,34 @@ function improveImagePrompt(prompt){
  if(/anime|mangá|manga|cartoon|desenho|ilustração|pixel art|3d|pintura|aquarela|stylized/i.test(p))return p+', coherent composition, clean details, consistent proportions, intentional lighting, polished artwork';
  return p+', natural realistic proportions, coherent anatomy, authentic textures, balanced composition, realistic lighting, fine detail, natural colors, avoid excessive smoothing and artificial plastic appearance';
 }
+async function comfyImage(prompt,status){
+ const base=new URL(S.comfyUrl||'http://192.168.100.2:8188');
+ if(!['http:','https:'].includes(base.protocol)||base.username||base.password)throw Error('Endereço ComfyUI inválido.');
+ const root=base.origin;
+ const request=async(path,options={})=>{const r=await fetch(root+path,{...options,signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('ComfyUI HTTP '+r.status);return r;};
+ const graph={
+ '1':{class_type:'CheckpointLoaderSimple',inputs:{ckpt_name:'v1-5-pruned-emaonly.safetensors'}},
+ '2':{class_type:'CLIPTextEncode',inputs:{clip:['1',1],text:prompt}},
+ '3':{class_type:'CLIPTextEncode',inputs:{clip:['1',1],text:'blurry, low quality, bad anatomy, extra limbs, watermark, text'}},
+ '4':{class_type:'EmptyLatentImage',inputs:{width:512,height:512,batch_size:1}},
+ '5':{class_type:'KSampler',inputs:{model:['1',0],positive:['2',0],negative:['3',0],latent_image:['4',0],seed:Math.floor(Math.random()*1e12),steps:20,cfg:8,sampler_name:'euler',scheduler:'simple',denoise:1}},
+ '6':{class_type:'VAEDecode',inputs:{samples:['5',0],vae:['1',2]}},
+ '7':{class_type:'SaveImage',inputs:{images:['6',0],filename_prefix:'Helena'}}};
+ const job=await (await request('/prompt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:graph})})).json();
+ if(!job.prompt_id)throw Error('ComfyUI não aceitou o fluxo.');
+ const start=Date.now();
+ while(Date.now()-start<20*60*1000){
+  status.textContent='Gerando no PC... '+Math.floor((Date.now()-start)/1000)+' s';
+  await new Promise(r=>setTimeout(r,2500));
+  const history=await (await request('/history/'+encodeURIComponent(job.prompt_id))).json();
+  const result=history[job.prompt_id];
+  if(result?.status?.status_str==='error')throw Error('Falha na geração. Confira o terminal do ComfyUI.');
+  const im=result?.outputs?.['7']?.images?.[0];
+  if(im){const query=new URLSearchParams({filename:im.filename,subfolder:im.subfolder||'',type:im.type||'output'});const response=await request('/view?'+query);const blob=await response.blob();return URL.createObjectURL(blob);}
+ }
+ throw Error('Tempo de geração excedido. Confira a fila do ComfyUI.');
+}
+
 async function hfMedia(prompt,video){
  const key=video?(S.videoKey||S.imageKey):S.imageKey;
  if(!key.startsWith('hf_'))throw Error('Configure sua chave Hugging Face.');
@@ -361,11 +389,12 @@ async function pergunta(webRows=[],webAttempt=false){
     {name:'OpenRouter',url:'https://openrouter.ai/api/v1/chat/completions',key:S.routerKey,model:S.routerModel}
   ].filter((p,i)=>i===0||p.key);
   const errors=[];
-  candidates.sort((a,b)=>Number(Boolean(b.key))-Number(Boolean(a.key)));
+  const localOnly=/^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(S.url);
+  if(localOnly)candidates.splice(1);else candidates.sort((a,b)=>Number(Boolean(b.key))-Number(Boolean(a.key)));
   for(const p of candidates){
     if(p.name==='OpenRouter'&&p.model!=='openrouter/free'&&!p.model.endsWith(':free')){errors.push('OpenRouter: selecione modelo gratuito');continue;}
     if((cooldown.get(p.name)||0)>Date.now()){errors.push(p.name+': aguardando cota');continue;}
-    const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),30000);
+    const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),localOnly?180000:30000);
     try{
       const h={'Content-Type':'application/json'};if(p.key)h.Authorization='Bearer '+p.key;
       const r=await fetch(p.url,{method:'POST',headers:h,signal:controller.signal,body:JSON.stringify({model:p.model,messages:msgs})});
@@ -421,7 +450,7 @@ $('f').onsubmit=async e=>{
     if(S.provider==='poll'&&Date.now()-S.lastPoll<45000){const b=add('bot','');const tick=()=>{const n=Math.max(0,Math.ceil((45000-Date.now()+S.lastPoll)/1000));b.textContent=n?'Aguarde '+n+' segundos para gerar outra imagem.':'Já pode pedir outra imagem.';if(n)setTimeout(tick,1000)};tick();return;}
     mediaBusy=true;const p=m[m.length-1];
     const b=add('bot','Gerando sua imagem...');
-    let u;try{const refined=improveImagePrompt(p);if(S.provider==='hf')u=await hfMedia(refined,false);else if(S.provider==='custom')u=await gerarMidia(refined,false);else{S.lastPoll=Date.now();save();u=urlImagem(refined)}}catch(e){mediaBusy=false;b.textContent=e.message;return;}const im=new Image();
+    let u;try{const refined=improveImagePrompt(p);if(S.provider==='comfy')u=await comfyImage(refined,b);else if(S.provider==='hf')u=await hfMedia(refined,false);else if(S.provider==='custom')u=await gerarMidia(refined,false);else{S.lastPoll=Date.now();save();u=urlImagem(refined)}}catch(e){mediaBusy=false;b.textContent=e.message;return;}const im=new Image();
     im.onload=()=>{mediaBusy=false;b.remove();add('bot','Aqui está!',u);fala('Aqui está a sua imagem!')};
     im.onerror=()=>{mediaBusy=false;b.textContent='Não consegui gerar a imagem agora. Tente de novo ou mude a descrição.'};
     im.src=u;return;
@@ -454,15 +483,16 @@ $('f').onsubmit=async e=>{
 t.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('f').requestSubmit()}});
 
 /* ---- config ---- */
-$('cfg').onclick=()=>{$('neuralVoice').value=S.neuralVoice;for(const k of Object.keys(chatDefaults))$(k).value=S[k];$('provider').value=S.provider;$('cRate').value=S.rate;$('cImageUrl').value=S.imageUrl;$('cImageKey').value=S.imageKey;$('cVideoUrl').value=S.videoUrl;$('cVideoKey').value=S.videoKey;$('cNome').value=S.nome;$('cPers').value=S.pers;$('cUrl').value=S.url;$('cKey').value=S.key;$('cMod').value=S.mod;try{carregaVozes()}catch(e){};$('dlg').showModal()};
-$('ok').onclick=()=>{S.neuralVoice=$('neuralVoice').value;for(const [k,v] of Object.entries(chatDefaults))S[k]=$(k).value.trim()||v;cooldown.clear();S.provider=$('provider').value;S.rate=Math.min(1.6,Math.max(.7,Number($('cRate').value)||1.15));S.imageUrl=$('cImageUrl').value.trim();S.imageKey=$('cImageKey').value.trim();S.videoUrl=$('cVideoUrl').value.trim();S.videoKey=$('cVideoKey').value.trim();S.nome=$('cNome').value||'Helena';S.pers=$('cPers').value;S.voz=$('cVoz').value;S.url=$('cUrl').value.trim();S.key=$('cKey').value.trim();S.mod=$('cMod').value.trim()||'openai';$('nm').textContent=S.nome;$('dlg').close();save()};
+$('localChat').onclick=()=>{$('cUrl').value='http://192.168.100.2:11434/v1/chat/completions';$('cKey').value='';$('cMod').value='qwen2.5:7b';};
+$('cfg').onclick=()=>{$('neuralVoice').value=S.neuralVoice;for(const k of Object.keys(chatDefaults))$(k).value=S[k];$('provider').value=S.provider;$('comfyUrl').value=S.comfyUrl;$('cRate').value=S.rate;$('cImageUrl').value=S.imageUrl;$('cImageKey').value=S.imageKey;$('cVideoUrl').value=S.videoUrl;$('cVideoKey').value=S.videoKey;$('cNome').value=S.nome;$('cPers').value=S.pers;$('cUrl').value=S.url;$('cKey').value=S.key;$('cMod').value=S.mod;try{carregaVozes()}catch(e){};$('dlg').showModal()};
+$('ok').onclick=()=>{S.neuralVoice=$('neuralVoice').value;for(const [k,v] of Object.entries(chatDefaults))S[k]=$(k).value.trim()||v;cooldown.clear();S.provider=$('provider').value;S.comfyUrl=$('comfyUrl').value.trim()||'http://192.168.100.2:8188';S.rate=Math.min(1.6,Math.max(.7,Number($('cRate').value)||1.15));S.imageUrl=$('cImageUrl').value.trim();S.imageKey=$('cImageKey').value.trim();S.videoUrl=$('cVideoUrl').value.trim();S.videoKey=$('cVideoKey').value.trim();S.nome=$('cNome').value||'Helena';S.pers=$('cPers').value;S.voz=$('cVoz').value;S.url=$('cUrl').value.trim();S.key=$('cKey').value.trim();S.mod=$('cMod').value.trim()||'openai';$('nm').textContent=S.nome;$('dlg').close();save()};
 $('limpa').onclick=()=>{S.hist=[];log.innerHTML='';save();hint('Conversa limpa.');$('dlg').close()};
 
 $('nm').textContent=S.nome;$('voz').textContent=S.falar?'🔊':'🔇';$('voz').classList.toggle('on',S.falar);
 hint('Oi! Eu sou a '+S.nome+'. Converse comigo por texto ou voz. Use 📎 ou 📷 para enviar fotos a um modelo compatível com visão. Para imagens: /imagem descrição. Para vídeos: /video descrição. Para animar uma foto: anexe e use /animar descrição.');
 S.hist.filter(x=>x.role!=='system').slice(-10).forEach(x=>add(x.role==='user'?'user':'bot',Array.isArray(x.content)?x.content.filter(p=>p.type==='text').map(p=>p.text).join(' '):x.content));
 
-const backupFields=['nome','pers','voz','url','key','mod','falar','rate','imageUrl','imageKey','videoUrl','videoKey','provider','groqKey','groqModel','geminiKey','geminiModel','routerKey','routerModel','neuralVoice'];
+const backupFields=['nome','pers','voz','url','key','mod','falar','rate','imageUrl','imageKey','videoUrl','videoKey','provider','comfyUrl','groqKey','groqModel','geminiKey','geminiModel','routerKey','routerModel','neuralVoice'];
 const b64=a=>btoa(Array.from(new Uint8Array(a),x=>String.fromCharCode(x)).join(''));
 const unb64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 async function backupKey(pass,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}
