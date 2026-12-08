@@ -27,6 +27,7 @@ jobs:
         run: |
           npx cap add android
           npx cap sync android
+          python3 -c 'from pathlib import Path; p=Path("android/app/src/main/AndroidManifest.xml"); s=p.read_text(); s=s if "android:usesCleartextTraffic" in s else s.replace("<application", "<application android:usesCleartextTraffic=\"true\"", 1); p.write_text(s)'
 
       - name: Restaurar assinatura permanente
         env:
