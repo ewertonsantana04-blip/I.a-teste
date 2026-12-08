@@ -239,9 +239,9 @@ function improveImagePrompt(prompt){
 }
 async function comfyImage(prompt,status){
  const base=new URL(S.comfyUrl||'http://192.168.100.2:8188');
- if(!['http:','https:'].includes(base.protocol)||base.username||base.password)throw Error('Endereço ComfyUI inválido.');
+ if(base.origin!=='http://192.168.100.2:8188'||base.username||base.password)throw Error('Use o servidor local autorizado: http://192.168.100.2:8188');
  const root=base.origin;
- const request=async(path,options={})=>{const r=await fetch(root+path,{...options,signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('ComfyUI HTTP '+r.status);return r;};
+ const request=async(path,options={})=>{const r=await originalFetch(root+path,{...options,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('ComfyUI HTTP '+r.status);return r;};
  const graph={
  '1':{class_type:'CheckpointLoaderSimple',inputs:{ckpt_name:'v1-5-pruned-emaonly.safetensors'}},
  '2':{class_type:'CLIPTextEncode',inputs:{clip:['1',1],text:prompt}},
