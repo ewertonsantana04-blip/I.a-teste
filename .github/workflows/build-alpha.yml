@@ -27,7 +27,12 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p=Path('www/index.html')
-          s=p.read_text().replace('Helena 4.3 •','Helena Alpha 0.1 •').replace('Helena 3.0 - Assistente','Helena Alpha 0.1').replace("url:'',key:'',mod:'openai'","url:'https://helena-cloud.onrender.com/v1/chat/completions',key:'',mod:'openrouter/free'").replace("nome:'Helena'","nome:'Helena Alpha'")
+          s=p.read_text().replace('Helena 4.3 •','Helena Alpha 0.2 •').replace('Helena 3.0 - Assistente','Helena Alpha 0.2').replace("url:'',key:'',mod:'openai'","url:'https://helena-cloud.onrender.com/v1/chat/completions',key:'',mod:'openrouter/free'").replace("nome:'Helena'","nome:'Helena Alpha'")
+          s=s.replace("S.nome+'. O aplicativo", "S.nome+'. Esse é o nome da assistente, nunca o nome do usuário. Não chame o usuário de Helena. O aplicativo")
+          s=s.replace('192.168.100.2','127.0.0.1')
+          s=s.replace('http://127.0.0.1:8188','http://127.0.0.1:8188')
+          s=s.replace('data-cmd="/ajuda">Ajuda</button>', 'data-cmd="/ajuda">Ajuda</button><button type="button" data-cmd="/feedback">Feedback</button>')
+          s=s.replace('  if(/^\\/ajuda$/i.test(txt))', '  if(txt.trim().toLowerCase()==="/feedback"){await localReply("Para relatar um problema, envie ao desenvolvedor por mensagem: versão Alpha 0.2, função testada, passos para reproduzir, resultado esperado e resultado observado. Não inclua chaves, localização ou dados pessoais.");return;}\n  if(/^\\/ajuda$/i.test(txt))')
           p.write_text(s)
           PY
 
