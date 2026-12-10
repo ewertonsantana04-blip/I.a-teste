@@ -433,11 +433,17 @@ $('f').onsubmit=async e=>{
     await localReply(msg);fala(msg);return;
   }
   if(!img&&/^(\/gps|onde (eu )?(estou|to)|qual (e )?a minha localizacao|minha localizacao|me localize)$/.test(simple)){
-    if(!navigator.geolocation){await localReply('GPS indisponível neste dispositivo.');return;}
+    if(!navigator.geolocation&&!window.Capacitor?.Plugins?.Geolocation){await localReply('GPS indisponível neste dispositivo.');return;}
     if(!confirm('Permitir consultar sua localização agora? As coordenadas serão exibidas no aparelho, sem envio ao servidor.'))return;
     sending=true;
     try{
-      const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:20000,maximumAge:0}));
+      const gps=window.Capacitor?.Plugins?.Geolocation;
+      let p;
+      if(gps&&window.Capacitor.isNativePlatform()){
+        const perm=await gps.requestPermissions({permissions:['location','coarseLocation']});
+        if(perm.location!=='granted'&&perm.coarseLocation!=='granted')throw Error('permission denied');
+        p=await gps.getCurrentPosition({enableHighAccuracy:perm.location==='granted',timeout:20000,maximumAge:0});
+      }else p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:20000,maximumAge:0}));
       await localReply('Sua localização aproximada: latitude '+p.coords.latitude.toFixed(5)+', longitude '+p.coords.longitude.toFixed(5)+'. Precisão estimada: '+Math.round(p.coords.accuracy)+' metros.');
     }catch(e){await localReply('Não consegui acessar o GPS. Verifique a permissão de localização e se o GPS está ligado.');}
     finally{sending=false;}
