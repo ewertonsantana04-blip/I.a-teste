@@ -432,6 +432,17 @@ $('f').onsubmit=async e=>{
     const msg=clock?'Agora são '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'.':(tomorrow?'Amanhã é ':'Hoje é ')+d.toLocaleDateString('pt-BR',{dateStyle:'full'})+'.';
     await localReply(msg);fala(msg);return;
   }
+  if(!img&&/^(\/gps|onde (eu )?(estou|to)|qual (e )?a minha localizacao|minha localizacao|me localize)$/.test(simple)){
+    if(!navigator.geolocation){await localReply('GPS indisponível neste dispositivo.');return;}
+    if(!confirm('Permitir consultar sua localização agora? As coordenadas serão exibidas no aparelho, sem envio ao servidor.'))return;
+    sending=true;
+    try{
+      const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:20000,maximumAge:0}));
+      await localReply('Sua localização aproximada: latitude '+p.coords.latitude.toFixed(5)+', longitude '+p.coords.longitude.toFixed(5)+'. Precisão estimada: '+Math.round(p.coords.accuracy)+' metros.');
+    }catch(e){await localReply('Não consegui acessar o GPS. Verifique a permissão de localização e se o GPS está ligado.');}
+    finally{sending=false;}
+    return;
+  }
   if(!navigator.onLine){add('bot','Sem internet. Use /ajuda para ver as funções locais.');return;}
   const vm=txt.match(/^\/v[ií]deo\s+(.+)/i)||txt.match(/^(?:gera|gere|cria|crie|faz|faça)\s+(?:um\s+)?v[ií]deo\s+(?:de\s+)?(.+)/i);
   const am=txt.match(/^\/animar(?:\s+([\s\S]+))?$/i);
@@ -460,7 +471,7 @@ $('f').onsubmit=async e=>{
   const b=add('bot','');b.innerHTML='<span class="dots"><span>●</span><span>●</span><span>●</span></span>';
   try{
     const manual=txt.match(/^\/pesquisar\s+([\s\S]+)/i);
-    const auto=!img&&/\b(hoje|amanhã|amanha|feriado|atualmente|notícias|noticias|recentes|últimas|ultimas|pesquise|pesquisar|atualizado|lançamento)\b/i.test(txt);
+    const auto=!img&&/\b(pesquise|pesquisar|notícias|noticias|feriado|lançamento|lancamento|atualizado|atualizada)\b/i.test(txt);
     let rows=[],attempt=Boolean(manual||auto);
     if(attempt){
       if(confirm('Enviar esta pergunta à Wikipédia para pesquisa online? Não envie dados pessoais.')){
