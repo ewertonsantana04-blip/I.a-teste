@@ -460,7 +460,7 @@ $('f').onsubmit=async e=>{
     const msg=clock?'Agora são '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'.':(tomorrow?'Amanhã é ':'Hoje é ')+d.toLocaleDateString('pt-BR',{dateStyle:'full'})+'.';
     await localReply(msg);fala(msg);return;
   }
-  if(!img&&/^(\/gps|onde (eu )?(estou|to)|qual (e )?a minha localizacao|minha localizacao|me localize)$/.test(simple)){
+  if(!img&&/^(\/gps|onde (eu )?(estou|to)( (agora|nesse momento|neste momento))?|qual (e )?a minha localizacao( atual)?|minha localizacao( atual)?|me localize|voce sabe onde (eu )?estou( agora)?|pode me dizer onde (eu )?estou( agora)?)$/.test(simple.replace(/^(oi|ola|ei)\s+/, '').replace(/^helena\s+/, ''))){
     if(!navigator.geolocation&&!window.Capacitor?.Plugins?.Geolocation){await localReply('GPS indisponível neste dispositivo.');return;}
     if(!confirm('Permitir consultar sua localização agora? As coordenadas serão exibidas no aparelho, sem envio ao servidor.'))return;
     sending=true;
